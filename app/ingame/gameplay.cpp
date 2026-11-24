@@ -72,7 +72,9 @@ struct GameplayHook {
         const uint32_t key = (home << 8) | spot;
         if (!valid || moving || cancel || self.travel_pending_ != key) self.travel_pending_ = 0;
         original();
-        if (!valid || moving || cancel || !confirm || g.r32(screen+12) != 1) return;
+        if (g.r32(screen+12) != 1 || g.r32(screen+388) != spot || g.r32(screen+120) != half ||
+            g.r32(game+0x34) != home) { self.travel_pending_ = 0; return; }
+        if (!valid || moving || cancel || !confirm) return;
         auto notify = [&](const std::string& s) { if (self.travel_notify_) self.travel_notify_(s); };
         if (!self.travel_loaded_) {
             self.travel_loaded_ = true;
@@ -86,6 +88,7 @@ struct GameplayHook {
         const uint32_t check = g.r32(condition_ptr), request = g.r32(game+0x270c);
         if (check < 0x80010000 || check >= 0x80040000 || request < 0x80010000 || request >= 0x80040000 ||
             g.r32(game+0x26c4) != 0x1000 || g.r32(game+0x26c8) != 0) {
+            self.travel_pending_ = 0;
             notify("Fast travel: unavailable here"); return;
         }
         // Calls below are pure game-state queries. Preserve the original task's registers.

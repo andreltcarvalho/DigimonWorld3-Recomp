@@ -19,6 +19,10 @@ public:
     GameplayHooks(const GameplayHooks&) = delete;
     GameplayHooks& operator=(const GameplayHooks&) = delete;
     void reset_xp_report() { xp_eligibility_valid_ = false; xp_report_active_ = false; }
+    bool xp_checkpoint_blocked(uint32_t mode) const {
+        return (mode == 6 || mode == 0x14) &&
+            (controller_.active().gameplay.xp_share || xp_report_active_);
+    }
     void reset_travel_confirmation() { travel_pending_ = 0; }
     void configure_travel(std::filesystem::path disc, std::function<void(const std::string&)> notify) {
         travel_disc_ = std::move(disc); travel_notify_ = std::move(notify);

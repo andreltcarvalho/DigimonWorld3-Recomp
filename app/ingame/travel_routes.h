@@ -43,7 +43,7 @@ inline std::optional<TravelExit> travel_route(uint16_t home, uint16_t destinatio
     std::vector<uint16_t> queue{home};
     for (std::size_t i = 0; i < queue.size(); ++i) {
         for (const auto& edge : exits) {
-            if (!edge.open || edge.from != queue[i]) continue;
+            if (!edge.open || !edge.door || edge.from != queue[i]) continue;
             bool known = false;
             for (auto map : visited) known |= map == edge.to;
             if (!known) continue;
@@ -56,31 +56,18 @@ inline std::optional<TravelExit> travel_route(uint16_t home, uint16_t destinatio
     return std::nullopt;
 }
 
-// An area's roads need not be joined to the other continent's roads: the
-// original game also uses scripted transports. Require both ends to have
-// usable, previously visited entrances/exits; never invent an arrival point.
+// A visited area is not proof that it remains accessible. Require a continuous
+// open path and a return path in the current story state. Scripted transports
+// are not represented by these door records and must be verified separately.
 inline std::optional<TravelExit> travel_area_route(uint16_t home, uint8_t target_area,
     std::span<const uint16_t> visited, std::span<const TravelExit> exits,
     const std::function<uint8_t(uint16_t)>& area_of) {
     if (area_of(home) == target_area) return std::nullopt;
     auto known = [&](uint16_t m) { return std::find(visited.begin(),visited.end(),m) != visited.end(); };
-    auto can_leave = [&](uint16_t start) {
-        std::vector<uint16_t> queue{start};
-        for (size_t i=0;i<queue.size();++i) for (const auto& e : exits) {
-            if (!e.open || !e.door || e.from != queue[i] || !known(e.to)) continue;
-            if (area_of(e.to) != area_of(start)) return true;
-            if (std::find(queue.begin(),queue.end(),e.to) == queue.end()) queue.push_back(e.to);
-        }
-        return false;
-    };
-    // Prefer the existing full walking-route policy when available.
-    for (auto m : visited) if (area_of(m) == target_area)
+    if (!known(home)) return std::nullopt;
+    for (auto m : visited) {
+        if (area_of(m) != target_area || !travel_route(m,home,visited,exits)) continue;
         if (auto route = travel_route(home,m,visited,exits)) return route;
-    if (!can_leave(home)) return std::nullopt;
-    for (const auto& e : exits) {
-        if (!e.open || !e.door || !known(e.from) || !known(e.to) ||
-            area_of(e.from) == target_area || area_of(e.to) != target_area) continue;
-        if (can_leave(e.to)) return e;
     }
     return std::nullopt;
 }

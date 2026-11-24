@@ -738,6 +738,13 @@ int main(int argc, char** argv) {
     };
     static SaveResults saves;
     auto save_slot = [&] {
+        // Host-only eligibility is not encoded in the PS1 save-state format.
+        // Do not create a checkpoint halfway through a shared battle reward.
+        const auto mode = dw3_read32(&machine.ctx(), dw3app::ingame::game_addresses().gameMode);
+        if (gameplay.xp_checkpoint_blocked(mode)) {
+            presenter->notify("Save state unavailable during shared XP battle; save in the field");
+            return;
+        }
         const std::string path = slot_path();
         const int slot = state_slot;
         {

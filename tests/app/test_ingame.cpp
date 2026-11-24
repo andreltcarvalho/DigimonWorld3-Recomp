@@ -60,16 +60,13 @@ TEST(TravelRoute, GlobalStoryProgressGateIsSupported) {
     EXPECT_TRUE(travel_route(0x20a,0x202,visited,exits));
 }
 
-TEST(TravelRoute, DisconnectedContinentsRequireOpenVisitedEntryAndExit) {
+TEST(TravelRoute, DisconnectedContinentsAndOneWayRoutesAreRejected) {
     using namespace dw3app::ingame;
     const uint16_t visited[] = {1,2,3,4,5};
     auto area = [](uint16_t m) -> uint8_t { return m < 3 ? m : m == 3 || m == 5 ? 3 : 4; };
     TravelExit exits[] = {{1,2,10,20,3,true,true}, {4,3,30,40,1,true,true},
                           {3,5,10,20,3,true,true}, {5,4,10,20,3,true,true}};
-    auto route = travel_area_route(1,3,visited,exits,area);
-    ASSERT_TRUE(route);
-    EXPECT_EQ(route->from,4);
-    EXPECT_EQ(route->to,3);
+    EXPECT_FALSE(travel_area_route(1,3,visited,exits,area));
     exits[0].open = false;
     EXPECT_FALSE(travel_area_route(1,3,visited,exits,area));
     exits[0].open = true;
@@ -81,6 +78,18 @@ TEST(TravelRoute, DisconnectedContinentsRequireOpenVisitedEntryAndExit) {
     exits[3].open = true;
     const uint16_t partial[] = {1,2,3,5};
     EXPECT_FALSE(travel_area_route(1,3,partial,exits,area));
+    const TravelExit one_way[] = {{1,2,10,20,3,true,true},{2,3,30,40,1,true,true}};
+    EXPECT_FALSE(travel_area_route(1,3,visited,one_way,area));
+    TravelExit round_trip[] = {{1,2,10,20,3,true,true},{2,3,30,40,1,true,true},
+                              {3,2,10,20,3,true,true},{2,1,10,20,3,true,true}};
+    auto route = travel_area_route(1,3,visited,round_trip,area);
+    ASSERT_TRUE(route);
+    EXPECT_EQ(route->to,3);
+    round_trip[2].open = false;
+    EXPECT_FALSE(travel_area_route(1,3,visited,round_trip,area));
+    round_trip[2].open = true;
+    round_trip[1].door = false;
+    EXPECT_FALSE(travel_area_route(1,3,visited,round_trip,area));
 }
 
 TEST(TravelRoute, RetailPalDiscDoors) {
@@ -169,6 +178,9 @@ TEST(XpShareHooks, IncludesBenchAndOnlySelectedFormButExcludesKoInBothRegions) {
         Settings s; s.gameplay.xp_share = true;
         SettingsController controller(s, s, nullptr, {});
         GameplayHooks hooks(m, controller);
+        EXPECT_TRUE(hooks.xp_checkpoint_blocked(6));
+        EXPECT_TRUE(hooks.xp_checkpoint_blocked(0x14));
+        EXPECT_FALSE(hooks.xp_checkpoint_blocked(0x200));
         dw3_write32(c, a.gameMode, 6);
         dw3_write32(c, a.battleFinishTick, 0x27BDFFD0);
         dw3_write32(c, a.battleFinishTick + 4, 0xAFB40020);

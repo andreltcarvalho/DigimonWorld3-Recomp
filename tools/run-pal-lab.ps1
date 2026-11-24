@@ -1,6 +1,7 @@
-param([switch]$SmokeTest, [switch]$PrepareOnly, [switch]$XpShare, [switch]$FastMusic, [switch]$FastTravel, [ValidateSet('inherit','fast','instant')][string]$BattleText = 'inherit')
+param([switch]$SmokeTest, [switch]$CurrentUSA, [switch]$PrepareOnly, [switch]$XpShare, [switch]$FastMusic, [switch]$FastTravel, [ValidateSet('inherit','fast','instant')][string]$BattleText = 'inherit')
 
 $ErrorActionPreference = 'Stop'
+if ($CurrentUSA -and !$SmokeTest) { throw 'CurrentUSA is only supported for disposable smoke tests.' }
 if (Get-Process dw3recomp -ErrorAction SilentlyContinue) { throw 'Close DW3Recomp before starting another lab instance.' }
 $lab = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if ((Split-Path -Leaf $lab) -ne 'ArmDucks-PAL-QoL') { throw 'Unexpected lab path' }
@@ -40,8 +41,22 @@ if ($SmokeTest) {
     $card = Join-Path $profile 'DW3Recomp\memcards\slot1.mcd'
     New-Item -ItemType Directory -Path $run | Out-Null
     New-Item -ItemType Directory -Path $local,$temp,(Split-Path -Parent $card) -Force | Out-Null
-    [IO.File]::Copy($originalLabCard, $card, $false)
-    if ((Get-FileHash -LiteralPath $card -Algorithm SHA256).Hash -ne $originalLabHash) { throw 'Smoke card copy mismatch.' }
+    if ($CurrentUSA) {
+        $usa = 'C:\Users\Andre\AppData\Roaming\DW3Recomp\memcards\slot1.mcd'
+        $usaHash = (Get-FileHash -LiteralPath $usa -Algorithm SHA256).Hash
+        $usaCopy = Join-Path $run 'source-usa.mcd'
+        [IO.File]::Copy($usa, $usaCopy, $false)
+        if ((Get-FileHash -LiteralPath $usaCopy -Algorithm SHA256).Hash -ne $usaHash) { throw 'USA copy mismatch.' }
+        $cli = Join-Path (Split-Path -Parent $lab) 'dw3-save-converter\src\cli.mjs'
+        & node.exe $cli convert $usaCopy $card --experimental | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'USA conversion failed.' }
+        $verification = & node.exe $cli verify $usaCopy $card | Out-String | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or !$verification.preservedStateVerified) { throw 'USA conversion verification failed.' }
+        if ((Get-FileHash -LiteralPath $usa -Algorithm SHA256).Hash -ne $usaHash) { throw 'USA card changed during capture.' }
+    } else {
+        [IO.File]::Copy($originalLabCard, $card, $false)
+        if ((Get-FileHash -LiteralPath $card -Algorithm SHA256).Hash -ne $originalLabHash) { throw 'Smoke card copy mismatch.' }
+    }
     Write-Host "Isolated smoke profile: $run"
 }
 $envMap = @{ APPDATA = $profile; LOCALAPPDATA = $local; TEMP = $temp; TMP = $temp; DW3_TOOLCHAIN = $toolchain; ZIG_GLOBAL_CACHE_DIR = (Join-Path $local 'zig-global'); ZIG_LOCAL_CACHE_DIR = (Join-Path $local 'zig-local') }
@@ -56,7 +71,7 @@ if ($XpShare) { $gameArgs += '--xp-share' }
 if ($FastTravel) { $gameArgs += '--fast-travel' }
 if ($FastMusic) { $gameArgs += @('--fast-forward-music', 'normal', '--fast-forward-speed', '2x') }
 if ($SmokeTest) {
-    $gameArgs += @('--frames', '3200', '--mute', '--press', 'START@600+20', '--press', 'START@1000+20', '--press', 'CROSS@1200+20', '--press', 'START@1600+20')
+    $gameArgs += @('--frames', '3200', '--mute', '--screenshot', (Join-Path $run 'final.bmp'), '--press', 'START@600+20', '--press', 'START@1000+20', '--press', 'CROSS@1200+20', '--press', 'START@1600+20')
     if ($FastMusic) { $gameArgs += @('--audit-ff', '1400', '3000') }
 }
 Push-Location -LiteralPath $lab
@@ -75,5 +90,8 @@ try {
     foreach ($key in $envMap.Keys) { [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process') }
     if ($SmokeTest -and (Get-FileHash -LiteralPath $originalLabCard -Algorithm SHA256).Hash -ne $originalLabHash) {
         throw 'Persistent lab card changed during smoke test.'
+    }
+    if ($CurrentUSA -and (Get-FileHash -LiteralPath $usa -Algorithm SHA256).Hash -ne $usaHash) {
+        throw 'Original USA card changed during smoke test.'
     }
 }

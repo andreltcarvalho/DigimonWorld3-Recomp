@@ -39,6 +39,28 @@ Follow-up XP policy: a player test confirmed form XP was granted to all nine equ
 
 ## Phase 3: experimental fast travel (PAL)
 
+Stability update (P1): the earlier disconnected-region fallback is disabled.
+A destination now requires a continuous route of visited maps through open
+original doors, and a return route to the origin. Scripted transports are not
+assumed available merely because both endpoints were visited. Consequently
+some previously selectable destinations are unavailable; normal travel remains
+unchanged. Static door parsing still cannot prove every dynamic story event is
+safe, so broader actual-game acceptance is pending.
+
+Shared-XP checkpoints (P3 precaution): keyboard/controller save-state creation
+is blocked during battle/results while XP share is enabled or an active shared
+report is in progress. Normal PS1 saves and field save states remain unchanged.
+Old mid-battle states do not contain the host eligibility snapshot.
+
+Current-card audit: `tools/run-pal-lab.ps1 -SmokeTest -CurrentUSA -XpShare -FastMusic -BattleText instant -FastTravel`
+converts a private copy of the current USA card into a new disposable profile,
+verifies the conversion, and checks both original and persistent lab card hashes.
+The current USA card converted successfully and both hashes were unchanged
+after repeated boot audits (3200 and 5000 frames). The timed menu inputs are
+not a reliable load-game assertion: manual loading and actual gameplay remain
+acceptance requirements. Startup VSync/MDEC timeout diagnostics remain upstream
+observations, not certified fixes.
+
 - Enabled independently via Settings > Gameplay > Fast Travel or `tools/run-pal-lab.ps1 -FastMusic -XpShare -BattleText instant -FastTravel`.
 - Open the original world map, select a visited area, and press confirm twice. Selecting the current area, an unavailable area, or cancelling does not move the player. The original map's grouped areas can contain multiple field maps; the route selects a reachable visited entry through an original door.
 - The route graph is built from original stage-overlay door tables on the player's PAL disc. Both door conditions are checked through the game's own flag function; uncertain slot tables and local predicates are rejected. All intermediate maps must already have been visited. Travel writes only the original arrival fields and uses the original mode-request function. No new save fields or progression flags.
