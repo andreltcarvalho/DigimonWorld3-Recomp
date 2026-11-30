@@ -1,4 +1,97 @@
 #include <gtest/gtest.h>
+#include "travel_routes.h"
+#include "travel_disc.h"
+#include <cstdlib>
+#include <set>
+
+TEST(TravelRoute, RequiresVisitedReachableDestinationAndRealDoor) {
+    using namespace dw3app::ingame;
+    const uint16_t visited[] = {1, 2, 3};
+    const TravelExit exits[] = {{1, 2, 10, 20, 3, true, true}, {2, 3, 30, 40, 1, true, true},
+                               {3, 1, 0, 0, 0, true, true}, {3, 4, 10, 10, 0, true, true}};
+    auto route = travel_route(1, 3, visited, exits);
+    ASSERT_TRUE(route);
+    EXPECT_EQ(route->x, 30);
+    EXPECT_FALSE(travel_route(1, 4, visited, exits));
+    EXPECT_FALSE(travel_route(1, 1, visited, exits));
+    const TravelExit blocked[] = {{1, 2, 10, 20, 3, false, true}, {2, 3, 30, 40, 1, true, true}};
+    EXPECT_FALSE(travel_route(1, 3, visited, blocked));
+    const TravelExit no_door[] = {{1, 3, 0, 0, 0, true, false}};
+    EXPECT_FALSE(travel_route(1, 3, visited, no_door));
+    const uint16_t partial[] = {1,3};
+    EXPECT_FALSE(travel_route(1, 3, partial, exits)); // never skip unexplored intermediate maps
+}
+
+TEST(TravelRoute, OriginalDoorRecordParsing) {
+    using namespace dw3app::ingame;
+    std::vector<uint8_t> b(128);
+    auto write = [&](size_t offset, uint32_t value, size_t size) {
+        for (size_t i=0;i<size;++i) b[offset+i]=static_cast<uint8_t>(value >> (i*8));
+    };
+    // LUI v0,0x800a; addiu s1,v0,-25216; LUI v0,0x800a;
+    // addiu v0,v0,0x5e20; sw v0,20(s1). The slot table starts at +64.
+    write(0,0x3c02800a,4); write(4,0x24519d80,4);
+    write(8,0x3c02800a,4); write(12,0x24425e20,4); write(16,0xae220014,4);
+    const uint16_t row[] = {0x7001,1,0xffff,0,1,0x201,300,400,5,0,7,8};
+    for (size_t i=0;i<12;++i) write(64+i*2,row[i],2);
+    auto doors = parse_pal_doors(0x200,b);
+    ASSERT_EQ(doors.size(),1u);
+    EXPECT_EQ(doors[0].exit.to,0x201);
+    EXPECT_EQ(doors[0].exit.x,300);
+    EXPECT_EQ(doors[0].exit.place,7);
+    EXPECT_EQ(doors[0].exit.place_arg,8);
+    EXPECT_EQ(doors[0].first.code,0x7001);
+    b.resize(88); // no terminator
+    EXPECT_TRUE(parse_pal_doors(0x200,b).empty());
+}
+
+TEST(TravelRoute, GlobalStoryProgressGateIsSupported) {
+    using namespace dw3app::ingame;
+    EXPECT_TRUE(travel_condition_supported(0x7007));
+    EXPECT_TRUE(travel_condition_supported(0x200a));
+    EXPECT_TRUE(travel_condition_supported(0xffff));
+    EXPECT_FALSE(travel_condition_supported(0x7e01)); // map-local predicate
+    const uint16_t visited[] = {0x20a,0x200,0x202};
+    TravelExit exits[] = {{0x20a,0x200,10,20,3,true,true},
+                         {0x200,0x202,30,40,1,false,true}};
+    EXPECT_FALSE(travel_route(0x20a,0x202,visited,exits));
+    // The guest's story predicate returns true only after the original gate opens.
+    exits[1].open = true;
+    EXPECT_TRUE(travel_route(0x20a,0x202,visited,exits));
+}
+
+TEST(TravelRoute, DisconnectedContinentsRequireOpenVisitedEntryAndExit) {
+    using namespace dw3app::ingame;
+    const uint16_t visited[] = {1,2,3,4,5};
+    auto area = [](uint16_t m) -> uint8_t { return m < 3 ? m : m == 3 || m == 5 ? 3 : 4; };
+    TravelExit exits[] = {{1,2,10,20,3,true,true}, {4,3,30,40,1,true,true},
+                          {3,5,10,20,3,true,true}, {5,4,10,20,3,true,true}};
+    auto route = travel_area_route(1,3,visited,exits,area);
+    ASSERT_TRUE(route);
+    EXPECT_EQ(route->from,4);
+    EXPECT_EQ(route->to,3);
+    exits[0].open = false;
+    EXPECT_FALSE(travel_area_route(1,3,visited,exits,area));
+    exits[0].open = true;
+    exits[1].open = false;
+    EXPECT_FALSE(travel_area_route(1,3,visited,exits,area));
+    exits[1].open = true;
+    exits[3].open = false;
+    EXPECT_FALSE(travel_area_route(1,3,visited,exits,area));
+    exits[3].open = true;
+    const uint16_t partial[] = {1,2,3,5};
+    EXPECT_FALSE(travel_area_route(1,3,partial,exits,area));
+}
+
+TEST(TravelRoute, RetailPalDiscDoors) {
+    const char* disc = std::getenv("DW3_TEST_PAL_DISC");
+    if (!disc) GTEST_SKIP() << "Optional local PAL disc";
+    const auto doors = dw3app::ingame::read_pal_doors(disc);
+    EXPECT_GT(doors.size(),100u);
+    std::set<uint16_t> maps;
+    for (const auto& door : doors) maps.insert(door.exit.from);
+    EXPECT_GT(maps.size(),50u);
+}
 
 #include <algorithm>
 #include <set>
@@ -7,9 +100,154 @@
 #include "game_text.h"
 #include "settings_list.h"
 #include "settings_screen.h"
+#include "gameplay.h"
+#include "game_addresses.h"
+#include <array>
 
 using namespace dw3app;
 using namespace dw3app::ingame;
+
+namespace {
+constexpr uint32_t kTestReport = 0x80110000, kTestRow = 0x80111000;
+// Model the original guest's control flow: only fought rows invoke boostExp;
+// the resulting value is stored in the report and later granted.
+void xp_fixture_finalise(RecompContext* c) {
+    const auto row = c->r[4];
+    dw3_write32(c, row + 100, 1);
+    c->r[2] = dw3_read32(c, row + 96);
+}
+void xp_fixture_report(RecompContext* c) {
+    const auto& a = game_addresses();
+    auto& m = *static_cast<dw3::Machine*>(c->machine);
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uint32_t row = kTestRow + i * 512;
+        dw3_write32(c, row + 92, i);
+        if (!dw3_read8(c, a.battleRewardId + 6 + i * 4)) continue;
+        dw3_write32(c, row + 96, 60);
+        c->r[4] = row;
+        m.lookup(a.finaliseShare)(c);
+        dw3_write32(c, kTestReport + 100 + i * 4, c->r[2]);
+    }
+}
+void xp_fixture_form(RecompContext* c) {
+    const auto& a = game_addresses();
+    const auto row = c->r[4];
+    const auto i = dw3_read32(c, row + 92), slot = dw3_read32(c, row + 232);
+    const auto report = dw3_read32(c, row + 80);
+    const uint32_t award = dw3_read8(c, a.battleRewardId + 7 + i * 4 + slot) ? 90 / dw3_read32(c, report + 112) : 0;
+    dw3_write32(c, row + 300, award);
+    const uint32_t member = dw3_read32(c, a.partyMemberIds + i * 4);
+    const uint32_t stats = a.partnerStats + member * 988;
+    const uint16_t id = dw3_read16(c, stats + 0x48 + slot * 2);
+    for (uint32_t j = 0; id >= 4 && j < 44; ++j) {
+        const uint32_t entry = stats + 0x50 + j * 20;
+        if (dw3_read16(c, entry) != id) continue;
+        dw3_write32(c, entry + 4, dw3_read32(c, entry + 4) + award);
+        break;
+    }
+    dw3_write32(c, row + 16, 21);
+}
+void xp_fixture_finish(RecompContext* c) {
+    const auto& a = game_addresses();
+    // Original game revives KO partners to 1 HP before reporting rewards.
+    for (uint32_t i = 0; i < 3; ++i) {
+        const auto hp = dw3_read16(c, a.records + i * 32 + 8);
+        dw3_write16(c, a.partnerStats + i * 988 + 0x20, hp == 0 ? 1 : hp);
+    }
+    dw3_write32(c, c->r[4] + 20, 1);
+}
+}
+
+TEST(XpShareHooks, IncludesBenchAndOnlySelectedFormButExcludesKoInBothRegions) {
+    for (bool europe : {false, true}) {
+        select_game_addresses(europe);
+        const auto& a = game_addresses();
+        const RecompFuncEntry funcs[] = {{a.reportPartnerTick, xp_fixture_form}, {a.finaliseShare, xp_fixture_finalise}, {a.reportTick, xp_fixture_report}, {a.battleFinishTick, xp_fixture_finish}};
+        const RecompSegment segs[] = {{"MAIN", 0x80010000, 0x100000, 0, funcs, 4, nullptr, 0, nullptr, 0, 0, nullptr, 0, nullptr}};
+        dw3::Machine m(segs);
+        auto* c = &m.ctx();
+        Settings s; s.gameplay.xp_share = true;
+        SettingsController controller(s, s, nullptr, {});
+        GameplayHooks hooks(m, controller);
+        dw3_write32(c, a.gameMode, 6);
+        dw3_write32(c, a.battleFinishTick, 0x27BDFFD0);
+        dw3_write32(c, a.battleFinishTick + 4, 0xAFB40020);
+        dw3_write32(c, a.reportTick, 0x27BDFFD0);
+        dw3_write32(c, a.reportPartnerTick, 0x27BDFFD8);
+        dw3_write32(c, a.finaliseShareSignatureAt, a.finaliseShareSignature);
+        dw3_write16(c, a.battleRewardId, 1);
+        dw3_write32(c, a.battleRewardTable + 16, 100);
+        for (uint32_t i = 0; i < 3; ++i) {
+            dw3_write32(c, a.partyMemberIds + i * 4, i);
+            dw3_write16(c, a.partnerStats + i * 988 + 0x20, i == 2 ? 0 : 40);
+            dw3_write16(c, a.records + i * 32 + 8, i == 2 ? 0 : 40);
+            dw3_write8(c, a.battleRewardId + 6 + i * 4, i == 1 ? 0 : 1);
+        }
+        c->r[4] = kTestReport;
+        m.lookup(a.battleFinishTick)(c);
+        EXPECT_EQ(dw3_read16(c, a.partnerStats + 2 * 988 + 0x20), 1u);
+        dw3_write32(c, a.gameMode, 0x14);
+        dw3_write32(c, kTestReport + 16, 1);
+        c->r[4] = kTestReport;
+        m.lookup(a.reportTick)(c);
+        EXPECT_EQ(dw3_read32(c, kTestReport + 100), 100u);
+        EXPECT_EQ(dw3_read32(c, kTestReport + 104), 100u);
+        EXPECT_EQ(dw3_read32(c, kTestReport + 108), 0u);
+        EXPECT_EQ(dw3_read8(c, a.battleRewardId + 10), 0u);
+        EXPECT_EQ(dw3_read8(c, a.battleRewardId + 14), 1u);
+        const auto row = kTestRow + 512;
+        const auto stats = a.partnerStats + 988;
+        dw3_write16(c, stats + 0x48, 9);
+        dw3_write16(c, stats + 0x50, 9);
+        dw3_write16(c, stats + 0x4A, 10);
+        dw3_write16(c, stats + 0x50 + 20, 10);
+        dw3_write32(c, stats - 4, 10); // second equipped form is ON
+        dw3_write8(c, a.battleRewardId + 11, 1); // inactive form was used; still no shared XP
+        dw3_write32(c, row + 80, kTestReport);
+        dw3_write32(c, row + 92, 1);
+        dw3_write32(c, row + 232, 0);
+        dw3_write32(c, row + 16, 20);
+        dw3_write32(c, kTestReport + 112, 3);
+        c->r[4] = row;
+        m.lookup(a.reportPartnerTick)(c);
+        EXPECT_EQ(dw3_read32(c, row + 300), 0u);
+        EXPECT_EQ(dw3_read32(c, stats + 0x54), 0u);
+        dw3_write32(c, row + 232, 1);
+        dw3_write32(c, row + 16, 20);
+        c->r[4] = row;
+        m.lookup(a.reportPartnerTick)(c);
+        EXPECT_EQ(dw3_read32(c, stats + 0x54 + 20), 90u);
+        dw3_write32(c, stats - 4, 0); // no form ON
+        dw3_write32(c, row + 16, 20);
+        c->r[4] = row;
+        m.lookup(a.reportPartnerTick)(c);
+        EXPECT_EQ(dw3_read32(c, row + 300), 0u);
+        EXPECT_EQ(dw3_read32(c, stats + 0x54 + 20), 90u);
+        dw3_write32(c, row + 232, 0);
+        EXPECT_EQ(dw3_read32(c, kTestReport + 112), 3u);
+        EXPECT_EQ(dw3_read8(c, a.battleRewardId + 11), 1u);
+        // A KO row must not get form XP even though its persisted HP is now 1.
+        dw3_write32(c, row + 92, 2);
+        dw3_write32(c, row + 16, 20);
+        dw3_write8(c, a.battleRewardId + 15, 1);
+        c->r[4] = row;
+        m.lookup(a.reportPartnerTick)(c);
+        EXPECT_EQ(dw3_read32(c, row + 300), 0u);
+        EXPECT_EQ(dw3_read8(c, a.battleRewardId + 15), 1u);
+        // Loading a state or entering a new battle discards the host snapshot.
+        hooks.reset_xp_report();
+        dw3_write32(c, kTestReport + 104, 0);
+        dw3_write32(c, kTestReport + 108, 0);
+        dw3_write32(c, kTestRow + 100, 0);
+        dw3_write32(c, kTestRow + 1024 + 100, 0);
+        dw3_write8(c, a.battleRewardId + 14, 0);
+        c->r[4] = kTestReport;
+        m.lookup(a.reportTick)(c);
+        EXPECT_EQ(dw3_read32(c, kTestReport + 100), 60u);
+        EXPECT_EQ(dw3_read32(c, kTestReport + 104), 0u);
+    }
+    select_game_addresses(false);
+}
 
 namespace {
 

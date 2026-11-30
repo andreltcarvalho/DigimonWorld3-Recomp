@@ -5,6 +5,9 @@
 
 #include "controller.h"
 #include "dw3/machine.h"
+#include <array>
+#include <functional>
+#include "travel_disc.h"
 
 namespace dw3app::ingame {
 
@@ -15,11 +18,30 @@ public:
     ~GameplayHooks();
     GameplayHooks(const GameplayHooks&) = delete;
     GameplayHooks& operator=(const GameplayHooks&) = delete;
+    void reset_xp_report() { xp_eligibility_valid_ = false; xp_report_active_ = false; }
+    void reset_travel_confirmation() { travel_pending_ = 0; }
+    void configure_travel(std::filesystem::path disc, std::function<void(const std::string&)> notify) {
+        travel_disc_ = std::move(disc); travel_notify_ = std::move(notify);
+    }
+    void observe_game_mode(uint32_t mode) {
+        if (mode == 6 && previous_mode_ != 6) reset_xp_report();
+        previous_mode_ = mode;
+        if (mode != 0x10) travel_pending_ = 0;
+    }
 
 private:
     friend struct GameplayHook;
     dw3::Machine& machine_;
     SettingsController& controller_;
+    std::array<bool, 3> xp_eligible_{};
+    bool xp_eligibility_valid_ = false;
+    bool xp_report_active_ = false;
+    uint32_t previous_mode_ = 0;
+    std::filesystem::path travel_disc_;
+    std::function<void(const std::string&)> travel_notify_;
+    std::vector<TravelDoor> travel_doors_;
+    bool travel_loaded_ = false;
+    uint32_t travel_pending_ = 0;
 };
 
 }  // namespace dw3app::ingame

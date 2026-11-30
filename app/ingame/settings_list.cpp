@@ -50,11 +50,15 @@ constexpr Labels kLabels[] = {
     {"controls.deadzone", "Deadzone", 5},
     {"controls.prompts", "Prompts", 1},
     {"system.fast_forward_speed", "Fast Forward", 1},
+    {"system.fast_forward_music", "FF Music", 1},
     {"gameplay.encounters", "Encounters", 1},
     {"gameplay.game_speed", "Game Speed", 1},
     {"gameplay.god_mode", "God Mode", 1},
     {"gameplay.xp_multiplier", "XP", 1},
     {"gameplay.text_speed", "Text Speed", 1},
+    {"gameplay.battle_text_speed", "Battle Text", 1},
+    {"gameplay.xp_share", "XP Share", 1},
+    {"gameplay.fast_travel", "Fast Travel", 1},
 };
 
 std::string capitalised(std::string_view name) {

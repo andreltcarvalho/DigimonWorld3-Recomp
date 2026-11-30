@@ -31,10 +31,12 @@ constexpr std::string_view kFramePacing[] = {"off", "even"};
 constexpr std::string_view kScaleModes[] = {"fit", "integer", "stretch"};
 constexpr std::string_view kWidescreen[] = {"off", "16:9", "16:10", "21:9"};
 constexpr std::string_view kSpeeds[] = {"2x", "4x", "unlimited"};
+constexpr std::string_view kFastForwardMusic[] = {"muted", "normal"};
 constexpr std::string_view kEncounters[] = {"normal", "half", "off", "double"};
 constexpr std::string_view kGameSpeeds[] = {"1x", "2x", "3x", "4x"};
 constexpr std::string_view kXpMultipliers[] = {"1x", "2x", "3x", "5x", "10x"};
 constexpr std::string_view kTextSpeeds[] = {"normal", "fast", "instant"};
+constexpr std::string_view kBattleTextSpeeds[] = {"inherit", "fast", "instant"};
 constexpr std::string_view kPads[] = {"auto", "1", "2", "3", "4"};
 constexpr std::string_view kPrompts[] = {"auto", "xbox", "playstation", "nintendo"};
 
@@ -181,6 +183,8 @@ const SettingInfo kSettings[] = {
      Group::System, Type::String, Apply::Restart, 0, 0, {}, true, DW3_FIELD(system.disc_path)},
     {"system.fast_forward_speed", "Fast-forward speed", "Speed while fast-forwarding (hold Tab, or press F10 to latch it).",
      Group::System, Type::Choice, Apply::Live, 0, 0, kSpeeds, false, DW3_FIELD(system.fast_forward_speed)},
+    {"system.fast_forward_music", "Fast-forward music", "Muted silences fast-forward; Normal keeps sequenced music at its original tempo and pitch at 2x and 4x on the USA disc (effects and movies muted). Unlimited and unverified disc versions remain muted.",
+     Group::System, Type::Choice, Apply::Live, 0, 0, kFastForwardMusic, false, DW3_FIELD(system.fast_forward_music)},
 
     {"gameplay.encounters", "Random encounters", "How often random battles start while walking: normal, half as often, never, or twice as often.",
      Group::Gameplay, Type::Choice, Apply::Live, 0, 0, kEncounters, false, DW3_FIELD(gameplay.encounters)},
@@ -192,6 +196,12 @@ const SettingInfo kSettings[] = {
      Group::Gameplay, Type::Choice, Apply::Live, 0, 0, kXpMultipliers, false, DW3_FIELD(gameplay.xp_multiplier)},
     {"gameplay.text_speed", "Text speed", "How fast message boxes print their text: normal, fast, or the whole box at once (a button still closes it).",
      Group::Gameplay, Type::Choice, Apply::Live, 0, 0, kTextSpeeds, false, DW3_FIELD(gameplay.text_speed)},
+    {"gameplay.battle_text_speed", "Battle text", "Overrides text print speed in battle only; never skips a decision or message.",
+     Group::Gameplay, Type::Choice, Apply::Live, 0, 0, kBattleTextSpeeds, false, DW3_FIELD(gameplay.battle_text_speed)},
+    {"gameplay.xp_share", "Full XP share", "Living partners receive full base XP, including benched partners; only the form marked ON receives full form XP.",
+     Group::Gameplay, Type::Bool, Apply::Live, 0, 0, {}, false, DW3_FIELD(gameplay.xp_share)},
+    {"gameplay.fast_travel", "Fast travel", "Experimental (Europe only): select a visited area on the map and confirm twice to travel through an open original door.",
+     Group::Gameplay, Type::Bool, Apply::Live, 0, 0, {}, false, DW3_FIELD(gameplay.fast_travel)},
 };
 
 #undef DW3_FIELD

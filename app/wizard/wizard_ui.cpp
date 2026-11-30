@@ -225,7 +225,7 @@ private:
         heading("Welcome");
         ImGui::TextWrapped(
             "This program plays Digimon World 3 on your computer. It contains no game data: it needs a disc image of your own "
-            "copy of the game, the USA release.");
+            "copy of the USA or European release.");
         ImGui::Spacing();
         ImGui::TextWrapped("Setup takes a minute. You will:");
         ImGui::BulletText("choose your disc image (.cue, .bin or .iso)");
@@ -237,7 +237,7 @@ private:
 
     void choose_disc() {
         heading("Choose your disc image");
-        ImGui::TextWrapped("Select the .cue file of your Digimon World 3 (USA) dump, or type its path. A .bin or .iso with 2352-byte sectors also works.");
+        ImGui::TextWrapped("Select the .cue file of your Digimon World 3 (USA) or Digimon World 2003 (Europe) dump, or type its path. A .bin or .iso with 2352-byte sectors also works.");
         ImGui::Spacing();
         const float browse_width = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2;
         ImGui::SetNextItemWidth(-(browse_width + ImGui::GetStyle().ItemSpacing.x));
@@ -264,7 +264,8 @@ private:
         verify_frames_ = 0;
         const DiscCheck& result = state_.check();
         if (result.ok()) {
-            colored_wrapped(kGood, "This is Digimon World 3 (USA), serial " + result.serial + ".");
+            const char* title = result.serial == retail_europe().serial ? "Digimon World 2003 (Europe)" : "Digimon World 3 (USA)";
+            colored_wrapped(kGood, std::string("This is ") + title + ", serial " + result.serial + ".");
             ImGui::Spacing();
             ImGui::TextWrapped("The game executable matches the retail release. You can continue.");
         } else {

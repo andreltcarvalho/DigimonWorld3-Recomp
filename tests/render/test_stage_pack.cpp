@@ -480,14 +480,65 @@ TEST(StageSource, ListsMapsInAFolder) {
     EXPECT_EQ(StageSource::open(temp_dir("empty"), error), nullptr);
 }
 
+TEST(StageSource, FindsHiddenStageDirectoryAtEitherRegionalSector) {
+    // Minimal fake raw disc: a self-referencing hidden root with DAT and PRO,
+    // and one map underneath DAT/Z_STAGE. No game data is needed by this test.
+    for (const uint32_t root : {473u, 475u}) {
+        constexpr std::size_t raw_size = psxdisc::kRawSectorSize;
+        constexpr uint32_t data_lba = 480, stage_lba = 481, pro_lba = 482, map_lba = 483;
+        Bytes image((map_lba + 1) * raw_size, 0);
+        auto record = [&](uint32_t dir, std::size_t& pos, const std::string& name, uint32_t lba, uint32_t size, bool is_dir) {
+            std::size_t i = dir * raw_size + 24 + pos;
+            const std::size_t len = (33 + name.size() + 1) & ~std::size_t(1);
+            image[i] = static_cast<uint8_t>(len);
+            for (int j = 0; j < 4; ++j) {
+                image[i + 2 + j] = static_cast<uint8_t>(lba >> (8 * j));
+                image[i + 10 + j] = static_cast<uint8_t>(size >> (8 * j));
+            }
+            image[i + 25] = is_dir ? 2 : 0;
+            image[i + 32] = static_cast<uint8_t>(name.size());
+            std::copy(name.begin(), name.end(), image.begin() + i + 33);
+            pos += len;
+        };
+        std::size_t pos = 0;
+        record(root, pos, std::string(1, '\0'), root, 2048, true);
+        record(root, pos, "DAT", data_lba, 2048, true);
+        record(root, pos, "PRO", pro_lba, 2048, true);
+        pos = 0;
+        record(data_lba, pos, "Z_STAGE", stage_lba, 2048, true);
+        pos = 0;
+        const Bytes contents{1, 2, 3, 4};
+        record(stage_lba, pos, "S001PACK.BIN;1", map_lba, static_cast<uint32_t>(contents.size()), false);
+        std::copy(contents.begin(), contents.end(), image.begin() + map_lba * raw_size + 24);
+        const auto path = temp_dir(root == 473 ? "usa_disc" : "pal_disc") / "synthetic.bin";
+        {
+            std::ofstream f(path, std::ios::binary);
+            f.write(reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size()));
+        }
+        std::string error;
+        auto source = StageSource::open(path, error);
+        ASSERT_NE(source, nullptr) << root << ": " << error;
+        EXPECT_EQ(source->maps(), std::vector<std::string>{"S001"});
+        const auto extents = source->extents();
+        ASSERT_EQ(extents.size(), 1u);
+        EXPECT_EQ(extents[0].first_lba, map_lba);
+        EXPECT_EQ(extents[0].sector_count, 1u);
+        Bytes readback;
+        ASSERT_TRUE(source->read("S001", readback, error)) << error;
+        EXPECT_EQ(readback, contents);
+    }
+}
+
 // ---- the user's disc ----------------------------------------------------------------------------------------------------
 
-TEST(StageSourceDisc, EveryFieldMapParses) {
-    DW3_REQUIRE_DISC();
+static void check_field_maps(const std::filesystem::path& cue) {
     std::string error;
-    auto source = StageSource::open(dw3test::game_cue(), error);
+    auto source = StageSource::open(cue, error);
     ASSERT_NE(source, nullptr) << error;
     EXPECT_GE(source->maps().size(), 200u);
+    const auto extents = source->extents();
+    ASSERT_EQ(extents.size(), source->maps().size());
+    for (const MapExtent& extent : extents) EXPECT_GT(extent.sector_count, 0u);
     std::size_t tiles = 0, tracked = 0;
     std::set<std::pair<uint64_t, uint64_t>> keys;
     std::vector<uint8_t> data;
@@ -506,4 +557,14 @@ TEST(StageSourceDisc, EveryFieldMapParses) {
     EXPECT_GT(tiles, 10000u);
     EXPECT_GT(tracked, tiles * 99 / 100);
     EXPECT_GT(keys.size(), 5000u);
+}
+
+TEST(StageSourceDisc, EveryFieldMapParses) {
+    DW3_REQUIRE_DISC();
+    check_field_maps(dw3test::game_cue());
+}
+
+TEST(StageSourceDisc, EveryEuropeanFieldMapParses) {
+    DW3_REQUIRE_EUROPE_DISC();
+    check_field_maps(dw3test::europe_cue());
 }

@@ -121,7 +121,9 @@ bool HwPresenter::present(dw3::Gpu& gpu, Capture* capture) {
         overlay.y = osd_.margin();
         overlay.serial = osd_.serial();
     }
-    const bool ok = renderer_->present(gpu.display(), options_.scale, options_.linear, capture ? &capture->rgba : nullptr, &w, &h,
+    auto display = gpu.display();
+    display.height = dw3::visible_display_height(display);
+    const bool ok = renderer_->present(display, options_.scale, options_.linear, capture ? &capture->rgba : nullptr, &w, &h,
                                        img ? &overlay : nullptr, &options_.post);
     if (capture) {
         capture->w = w;

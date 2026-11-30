@@ -491,7 +491,7 @@ void Gpu::dma_read(std::span<uint32_t> out) {
 
 bool Gpu::snapshot_display(std::vector<uint32_t>& rgba, int& width, int& height) {
     width = display_.width;
-    height = display_.height;
+    height = visible_display_height(display_);
     rgba.assign(static_cast<std::size_t>(width * height), 0xFF000000u);
     if (!display_.enabled) return false;
     if (raster_) {

@@ -18,6 +18,8 @@ path = "SLES_039.36"
 code_end = 0x8005CCE4
 # 0x8002EC18: PAL address of the USA 0x8002E824 setjmp resume point (libapi startIntr), found by masked instruction match.
 functions = [0x8002EC18]
+# Route the report partner substate dispatcher through the XP-share hook as well.
+dynamic_calls = [0x8002FABC, 0x8001AC14, 0x80083E74, 0x800986C0]
 entry = 0x80010E90
 text_addr = 0x80010000
 text_size = 0xE1000

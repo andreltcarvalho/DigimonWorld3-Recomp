@@ -94,3 +94,25 @@ TEST(DisplaySnapshot, DisabledDisplayReportsFalseAndBlack) {
     ASSERT_FALSE(px.empty());
     EXPECT_EQ(px[0], 0xFF000000u);
 }
+
+TEST(DisplaySnapshot, PalUsesProgrammedActiveHeightInsteadOfVramPadding) {
+    DisplayRig r;
+    r.configure(0, 0, false, false);
+    r.gpu.write_gp1(0x08000009u); // PAL 320x256 nominal
+    r.gpu.write_gp1(0x07000000u | 16u | (256u << 10)); // 240 active lines
+    r.set(0, 239, 31);
+    r.set(0, 240, 0x7FFF); // adjacent VRAM, not visible
+    std::vector<uint32_t> px;
+    int w = 0, h = 0;
+    ASSERT_TRUE(r.gpu.snapshot_display(px, w, h));
+    EXPECT_EQ(h, 240);
+    ASSERT_EQ(px.size(), 320u * 240u);
+    EXPECT_EQ(px[239 * 320], 0xFF0000FFu);
+    r.gpu.write_gp1(0x07000000u | 16u | (272u << 10));
+    ASSERT_TRUE(r.gpu.snapshot_display(px, w, h));
+    EXPECT_EQ(h, 256);
+    r.gpu.write_gp1(0x0800002Du); // PAL interlaced 512 nominal
+    r.gpu.write_gp1(0x07000000u | 16u | (256u << 10));
+    ASSERT_TRUE(r.gpu.snapshot_display(px, w, h));
+    EXPECT_EQ(h, 480);
+}

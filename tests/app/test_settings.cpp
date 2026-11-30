@@ -289,6 +289,24 @@ TEST(FastForward, Multipliers) {
     EXPECT_EQ(fast_forward_multiplier(2), 0.0);
 }
 
+TEST(FastForward, MusicModeAndSequenceClock) {
+    EXPECT_EQ(defaults().system.fast_forward_music, 0);
+    Settings s = defaults();
+    ASSERT_TRUE(set(s, "system.fast_forward_music", "normal"));
+    LoadReport report;
+    EXPECT_EQ(settings_from_toml(settings_to_toml(s), report).system.fast_forward_music, 1);
+    EXPECT_EQ(fast_forward_music_divisor(false, 1, 1), 1);
+    EXPECT_EQ(fast_forward_music_divisor(true, 0, 1), 1);
+    EXPECT_EQ(fast_forward_music_divisor(true, 1, 0), 2);
+    EXPECT_EQ(fast_forward_music_divisor(true, 1, 1), 4);
+    EXPECT_EQ(fast_forward_music_divisor(true, 1, 2), 1);
+    for (int divisor : {1, 2, 4}) {
+        int ticks = 0;
+        for (uint64_t frame = 0; frame < 240; ++frame) ticks += music_sequence_tick(frame, divisor);
+        EXPECT_EQ(ticks, 240 / divisor);
+    }
+}
+
 TEST(FastForward, HoldAndLatchCombine) {
     FastForwardInput in;
     EXPECT_FALSE(in.active());
@@ -381,12 +399,44 @@ TEST(Settings, PostProcessingRoundTripsThroughToml) {
 }
 
 TEST(GameplaySettings, DefaultsAreTheOriginalGame) {
+    EXPECT_FALSE(defaults().gameplay.xp_share);
+    EXPECT_EQ(defaults().gameplay.battle_text_speed, 0);
     const Settings s = defaults();
     EXPECT_EQ(get_text(s, *find_setting("gameplay.encounters")), "normal");
     EXPECT_EQ(get_text(s, *find_setting("gameplay.game_speed")), "1x");
     EXPECT_EQ(get_text(s, *find_setting("gameplay.god_mode")), "false");
     EXPECT_EQ(get_text(s, *find_setting("gameplay.xp_multiplier")), "1x");
     EXPECT_EQ(get_text(s, *find_setting("gameplay.text_speed")), "normal");
+}
+
+TEST(GameplaySettings, OptionalBattleFeaturesRoundTrip) {
+    Settings s = defaults();
+    ASSERT_TRUE(set(s, "gameplay.xp_share", "true"));
+    ASSERT_TRUE(set(s, "gameplay.battle_text_speed", "instant"));
+    EXPECT_TRUE(s.gameplay.xp_share);
+    EXPECT_EQ(s.gameplay.battle_text_speed, 2);
+    EXPECT_FALSE(set(s, "gameplay.battle_text_speed", "skip"));
+    LoadReport report;
+    const auto back = settings_from_toml(settings_to_toml(s), report);
+    EXPECT_EQ(back.gameplay, s.gameplay);
+}
+
+TEST(Experience, FullSharePreservesOriginalUnlessEnabledAndRewardValid) {
+    EXPECT_EQ(shared_experience(30, 100, false), 30u);
+    EXPECT_EQ(shared_experience(0, 100, true), 100u);
+    EXPECT_EQ(shared_experience(30, 100, true), 100u);
+    EXPECT_EQ(shared_experience(120, 100, true), 120u);
+    EXPECT_EQ(shared_experience(30, 0, true), 30u);
+    EXPECT_EQ(shared_experience(30, 1000000, true), 30u);
+}
+
+TEST(Experience, SharedFormsRequireLivingPartnerAndSelectedForm) {
+    EXPECT_TRUE(shared_form_eligible(true, 9, 9));
+    EXPECT_FALSE(shared_form_eligible(false, 9, 9));
+    EXPECT_FALSE(shared_form_eligible(true, -1, 9));
+    EXPECT_FALSE(shared_form_eligible(true, 3, 3));
+    EXPECT_FALSE(shared_form_eligible(true, 9, 10));
+    EXPECT_FALSE(shared_form_eligible(true, 9, 0));
 }
 
 TEST(GameplaySettings, ValuesRoundTripThroughToml) {

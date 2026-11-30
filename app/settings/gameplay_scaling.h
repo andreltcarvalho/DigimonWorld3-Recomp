@@ -21,6 +21,16 @@ inline uint32_t scaled_experience(uint32_t amount, int multiplier) {
     return static_cast<uint32_t>(std::min<uint64_t>(scaled, kMaxExperience));
 }
 
+// Keep the original row when the reward is unavailable/invalid. The game's
+// existing finalizer applies equipment bonuses and its usual XP cap afterward.
+inline uint32_t shared_experience(uint32_t original, uint32_t reward, bool enabled) {
+    return enabled && reward > 0 && reward <= kMaxExperience ? std::max(original, reward) : original;
+}
+
+inline bool shared_form_eligible(bool alive, int equipped_form, uint32_t selected_form) {
+    return alive && equipped_form >= 4 && static_cast<uint32_t>(equipped_form) == selected_form;
+}
+
 // Text speed (gameplay.text_speed): normal, fast, instant.
 enum class TextSpeed { Normal, Fast, Instant };
 constexpr int kFastTextChars = 3;  // characters a window prints per frame at "fast"

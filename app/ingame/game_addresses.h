@@ -19,10 +19,18 @@ struct GameAddresses {
     uint32_t finaliseShare;
     uint32_t finaliseShareSignature;
     uint32_t finaliseShareSignatureAt;
+    uint32_t battleRewardId;
+    uint32_t battleRewardTable;
+    uint32_t partyMemberIds;
+    uint32_t partnerStats;
+    uint32_t reportPartnerTick;
+    uint32_t reportTick;
+    uint32_t battleFinishTick;
     uint32_t gameMode;
     uint32_t textWindowTick;
     uint32_t measureBox;
     uint32_t voiceTable;
+    uint32_t sequencePlayTick;
     uint32_t menuTask;
     uint32_t menuTaskSignature;
     uint32_t menuTaskSignatureAt;
@@ -49,10 +57,18 @@ inline constexpr GameAddresses kUsaAddresses{
     .finaliseShare = 0x80084170,
     .finaliseShareSignature = 0x8e032744,
     .finaliseShareSignatureAt = 0x800841AC,
+    .battleRewardId = 0x80042790,
+    .battleRewardTable = 0x80086174,
+    .partyMemberIds = 0x80048558,
+    .partnerStats = 0x80048C50,
+    .reportPartnerTick = 0x800835FC,
+    .reportTick = 0x80084F0C,
+    .battleFinishTick = 0x800A6AC8,
     .gameMode = 0x800554D0,
     .textWindowTick = 0x8001A890,
     .measureBox = 0x80019C2C,
     .voiceTable = 0x800815C0,
+    .sequencePlayTick = 0x8002F6C8,
     .menuTask = 0x80084B68,
     .menuTaskSignature = 0x10650017,
     .menuTaskSignatureAt = 0x80084B88,
@@ -80,10 +96,18 @@ inline constexpr GameAddresses kEuropeAddresses{
     .finaliseShare = 0x80084A2C,
     .finaliseShareSignature = 0x8e032750,
     .finaliseShareSignatureAt = 0x80084A68,
+    .battleRewardId = 0x80042B84,
+    .battleRewardTable = 0x80086A88,
+    .partyMemberIds = 0x80048DA4,
+    .partnerStats = 0x8004949C,
+    .reportPartnerTick = 0x80083E74,
+    .reportTick = 0x800857F0,
+    .battleFinishTick = 0x800A7C00,
     .gameMode = 0x80055D28,
     .textWindowTick = 0x8001AC14,
     .measureBox = 0x80019FB0,
     .voiceTable = 0x80081E28,
+    .sequencePlayTick = 0x8002FABC, // identical wrapper; called by the PAL sound dispatcher at 0x8002F66C
     .menuTask = 0x80085594,
     .menuTaskSignature = 0x10650017,
     .menuTaskSignatureAt = 0x800855B4,

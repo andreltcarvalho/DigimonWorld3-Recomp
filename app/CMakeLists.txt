@@ -3,11 +3,13 @@ add_executable(dw3recomp main.cpp
     present/presenter.cpp
     present/osd.cpp
     present/software_presenter.cpp
-    present/hw_presenter.cpp
     present/texture_packs.cpp
     present/map_load_watch.cpp
     present/native_window.cpp
     present/monitors.cpp)
+if(DW3_HAVE_PLUME)
+    target_sources(dw3recomp PRIVATE present/hw_presenter.cpp)
+endif()
 if(WIN32)
     target_sources(dw3recomp PRIVATE windows/dw3recomp.rc)
 endif()
@@ -29,6 +31,10 @@ endforeach()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/game_config.h" "${DW3_GAME_CONFIG_HEADER}")
 target_include_directories(dw3recomp PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(dw3recomp PRIVATE DW3_VERSION="${PROJECT_VERSION}")
+if(WIN32)
+    # This checkout is intentionally isolated from the installed game's profile.
+    target_compile_definitions(dw3recomp PRIVATE DW3_PAL_LAB_ROOT="${PROJECT_SOURCE_DIR}/lab-data")
+endif()
 
 if(WIN32)
     set(DW3_INSTALL_BINDIR .)

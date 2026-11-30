@@ -106,6 +106,14 @@ struct DisplayState {
     int aspect_num = 4, aspect_den = 3;
 };
 
+// PAL mode has a nominal 256/512-line framebuffer, but software can program
+// a shorter active scanline range. Never display VRAM outside that range.
+inline int visible_display_height(const DisplayState& d) {
+    if (!d.pal || d.v_end <= d.v_start) return d.height;
+    const int active = (d.v_end - d.v_start) * (d.interlaced && d.height > 256 ? 2 : 1);
+    return active < d.height ? active : d.height;
+}
+
 class Gpu : public DmaDevice {
 public:
     static constexpr uint32_t kGp0 = 0x1F801810u;

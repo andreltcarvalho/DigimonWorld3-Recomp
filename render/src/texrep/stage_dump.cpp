@@ -12,8 +12,6 @@ namespace dw3::texrep {
 
 namespace {
 
-constexpr uint32_t kHiddenRootLba = 473;  // the game's own files are in a directory tree that the volume root does not link
-
 std::string upper(std::string s) {
     for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return s;
@@ -62,7 +60,13 @@ std::unique_ptr<StageSource> StageSource::open(const std::filesystem::path& path
         error = "cannot open " + path.string();
         return nullptr;
     }
-    const auto files = psxdisc::walk(*source->disc_, kHiddenRootLba, psxdisc::kForm1DataSize, "AAA/");
+    // The hidden AAA tree is at a different sector in the European release.
+    const auto hidden_root = psxdisc::find_hidden_root(*source->disc_);
+    if (!hidden_root) {
+        error = "cannot find the game's hidden AAA directory";
+        return nullptr;
+    }
+    const auto files = psxdisc::walk(*source->disc_, *hidden_root, psxdisc::kForm1DataSize, "AAA/");
     for (const psxdisc::FileEntry& f : files) {
         const std::size_t slash = f.path.find_last_of('/');
         const std::string dir = slash == std::string::npos ? std::string() : upper(f.path.substr(0, slash));
@@ -71,7 +75,7 @@ std::unique_ptr<StageSource> StageSource::open(const std::filesystem::path& path
         if (!map.empty()) source->disc_files_[map] = {f.lba, f.size};
     }
     if (source->disc_files_.empty()) {
-        error = "the disc image has no stage pack files; is it Digimon World 3 (USA)?";
+        error = "the disc image has no stage pack files; is it Digimon World 3 or Digimon World 2003?";
         return nullptr;
     }
     for (const auto& [name, file] : source->disc_files_) source->names_.push_back(name);

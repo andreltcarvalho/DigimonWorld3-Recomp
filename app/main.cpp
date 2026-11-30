@@ -115,6 +115,12 @@
 #include "module_build.h"
 #include "process_runner.h"
 #include "wizard_ui.h"
+#ifdef DW3_PAL_LAB_ROOT
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -125,6 +131,7 @@ struct Options {
     bool setup = false;
     std::string setup_shots;
     int max_frames = -1;
+    int audit_ff_begin = -1, audit_ff_end = -1;
     std::string screenshot;
     bool trace_bios = false;
     std::string vram_dump;
@@ -186,6 +193,10 @@ Options parse(int argc, char** argv) {
         else if (a == "--setup") o.setup = true;
         else if (a == "--setup-shots" && i + 1 < argc) o.setup_shots = argv[++i];
         else if (a == "--frames" && i + 1 < argc) o.max_frames = std::atoi(argv[++i]);
+        else if (a == "--audit-ff" && i + 2 < argc) {
+            o.audit_ff_begin = std::atoi(argv[++i]);
+            o.audit_ff_end = std::atoi(argv[++i]);
+        }
         else if (a == "--screenshot" && i + 1 < argc) o.screenshot = argv[++i];
         else if (a == "--trace-bios") o.trace_bios = true;
         else if (a == "--config" && i + 1 < argc) o.config_path = argv[++i];
@@ -238,11 +249,15 @@ Options parse(int argc, char** argv) {
         else if (a == "--texture-pack" && i + 1 < argc) set("graphics.texture_pack", argv[++i]);
         else if (a == "--dump-textures" && i + 1 < argc) o.dump_textures = argv[++i];
         else if (a == "--fast-forward-speed" && i + 1 < argc) set("system.fast_forward_speed", argv[++i]);
+        else if (a == "--fast-forward-music" && i + 1 < argc) set("system.fast_forward_music", argv[++i]);
         else if (a == "--encounters" && i + 1 < argc) set("gameplay.encounters", argv[++i]);
         else if (a == "--game-speed" && i + 1 < argc) set("gameplay.game_speed", argv[++i]);
         else if (a == "--god-mode") set("gameplay.god_mode", "true");
         else if (a == "--xp-multiplier" && i + 1 < argc) set("gameplay.xp_multiplier", argv[++i]);
         else if (a == "--text-speed" && i + 1 < argc) set("gameplay.text_speed", argv[++i]);
+        else if (a == "--battle-text-speed" && i + 1 < argc) set("gameplay.battle_text_speed", argv[++i]);
+        else if (a == "--xp-share") set("gameplay.xp_share", "true");
+        else if (a == "--fast-travel") set("gameplay.fast_travel", "true");
         else if (a == "--screenshot-every" && i + 2 < argc) {
             o.shot_every = std::atoi(argv[++i]);
             o.shot_dir = argv[++i];
@@ -287,6 +302,59 @@ int main(int argc, char** argv) {
     std::vector<char*> arg_ptrs;
     for (std::string& a : args) arg_ptrs.push_back(a.data());
     Options opt = parse(static_cast<int>(arg_ptrs.size()), arg_ptrs.data());
+#ifdef DW3_PAL_LAB_ROOT
+    // Fail before settings, setup, or Host can open a writable profile.
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::path(DW3_PAL_LAB_ROOT).lexically_normal();
+        const fs::path data = dw3::platform::user_data_dir().lexically_normal();
+        const auto relative = data.lexically_relative(root);
+        const bool inside = !relative.empty() && !relative.is_absolute() &&
+            *relative.begin() != ".." && data.filename() == "DW3Recomp";
+        std::error_code ec;
+        bool safe = inside && fs::is_directory(data, ec) && !ec;
+        if (safe) {
+            // Canonical comparison also rejects junctions escaping the checkout.
+            const auto canonical_root = fs::canonical(root, ec);
+            if (ec || canonical_root != root) safe = false;
+            const auto canonical_data = fs::canonical(data, ec);
+            if (ec || canonical_data != data) safe = false;
+        }
+        if (safe) {
+            for (fs::recursive_directory_iterator it(data, ec), end; !ec && it != end; it.increment(ec)) {
+                const auto canonical = fs::canonical(it->path(), ec);
+                if (ec || canonical != it->path() || (it->is_regular_file(ec) && fs::hard_link_count(it->path(), ec) != 1)) {
+                    safe = false;
+                    break;
+                }
+            }
+            if (ec) safe = false;
+        }
+        // Only the isolated profile's default cards may be mounted.
+        for (const auto& [key, value] : opt.overrides) {
+            if (key == "system.memcard1" || key == "system.memcard2") safe = false;
+        }
+        for (const auto* output : {&opt.screenshot, &opt.shot_dir, &opt.vram_dump, &opt.dump_textures, &opt.setup_shots}) {
+            if (output->empty()) continue;
+            const auto path = fs::weakly_canonical(dw3::platform::path_from_utf8(*output), ec);
+            const auto rel = path.lexically_relative(root);
+            if (ec || rel.empty() || rel == "." || rel.is_absolute() || *rel.begin() == "..") safe = false;
+            if (fs::exists(path, ec) && fs::is_regular_file(path, ec) && fs::hard_link_count(path, ec) != 1) safe = false;
+            if (ec) safe = false;
+        }
+        if (!safe || !opt.no_config || !opt.config_path.empty() || opt.setup) {
+            std::fprintf(stderr, "PAL lab: unsafe profile or options; use tools/run-pal-lab.ps1.\n");
+            return 2;
+        }
+        // Keep the exclusive handle until process exit. The importer uses the same lock.
+        const HANDLE lock = CreateFileW((root / "profile.lock").c_str(), GENERIC_READ | GENERIC_WRITE,
+                                        0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (lock == INVALID_HANDLE_VALUE) {
+            std::fprintf(stderr, "PAL lab profile is busy; close the other lab operation.\n");
+            return 2;
+        }
+    }
+#endif
     // Settings: defaults, then the file, then flags. Audit runs and --no-config never touch the user's file.
     std::filesystem::path config_file;
     dw3app::Settings stored;
@@ -554,6 +622,7 @@ int main(int argc, char** argv) {
     dw3app::ingame::FieldMenuSettings settings_screen(machine, settings, &host_input);
     settings_screen.set_display_context(&monitors, presenter->supports_adaptive_vsync());
     dw3app::ingame::GameplayHooks gameplay(machine, settings);
+    gameplay.configure_travel(dw3::platform::path_from_utf8(*disc), [&](const std::string& message) { presenter->notify(message); });
     dw3app::ingame::AudioGroups audio_groups(machine, settings);
     sink.fn = [&](const dw3app::Settings& now, std::span<const dw3app::SettingInfo* const> changed) {
         bool ok = true, graphics = false, display = false;
@@ -562,7 +631,7 @@ int main(int argc, char** argv) {
             if (id == "graphics.display_mode" || id == "graphics.monitor" || id.starts_with("graphics.window_") ||
                 id.starts_with("graphics.fullscreen_")) display = true;
             else if (id == "gameplay.game_speed") {
-                audio.set_speed(dw3app::game_speed_multiplier(now.gameplay.game_speed));
+                // Applied together with the fast-forward audio mode at the end of the frame.
                 graphics = true;  // vsync is off while the game runs faster than the display
             }
             else if (id == "audio.mute") audio.set_muted(now.audio.mute);
@@ -632,6 +701,8 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(machine.gpu().commands()),
                 static_cast<unsigned long long>(machine.gpu().primitives()), machine.gpu().display().width,
                 machine.gpu().display().height, machine.gpu().display().enabled);
+        SDL_Log("display scanlines: %d..%d active height=%d", machine.gpu().display().v_start, machine.gpu().display().v_end,
+                dw3::visible_display_height(machine.gpu().display()));
         SDL_Log("exit: frames=%llu cycles=%lld bios_calls=%llu irqs=%llu lookups=%llu",
                 static_cast<unsigned long long>(machine.video().frame_count()),
                 static_cast<long long>(machine.ctx().cycles), static_cast<unsigned long long>(bios.calls()),
@@ -718,6 +789,8 @@ int main(int argc, char** argv) {
         }
         host->load_state(std::move(data), [&, path, slot](const std::string& e) {
             if (e.empty()) {
+                gameplay.reset_xp_report();
+                gameplay.reset_travel_confirmation();
                 pacing_reset = true;
                 SDL_Log("loaded state %s", path.c_str());
                 presenter->notify("Loaded slot " + std::to_string(slot));
@@ -756,6 +829,8 @@ int main(int argc, char** argv) {
     dw3app::Pacer pacer;
     dw3app::PresentCadence present_cadence;
     bool pacer_started = false, fast_forwarding = false, display_changed = false, fps_shown = false;
+    int active_music_divisor = 1;
+    bool music_unavailable_notified = false;
     uint64_t fps_window_start = SDL_GetTicksNS();
     int fps_frames = 0;
     constexpr uint64_t kFpsWindowNs = 500'000'000;
@@ -831,11 +906,14 @@ int main(int argc, char** argv) {
         }
         host_input.update();
         fast_forward.set_held(host_input.fast_forward_held());
+        if (opt.max_frames >= 0 && (static_cast<int64_t>(frame) == opt.audit_ff_begin || static_cast<int64_t>(frame) == opt.audit_ff_end))
+            fast_forward.toggle_latch();
         if (g_quit_requested) dw3::host::Host::stop();
         const bool last = opt.max_frames >= 0 && static_cast<int64_t>(frame) >= opt.max_frames;
         const bool periodic = opt.shot_every > 0 && frame % static_cast<uint64_t>(opt.shot_every) == 0;
         const bool want_shot = periodic || (last && !opt.screenshot.empty());
         const uint32_t game_mode = dw3_read32(&machine.ctx(), dw3app::ingame::game_addresses().gameMode);
+        gameplay.observe_game_mode(game_mode);
         if ((game_mode == 2) != in_field) {
             in_field = game_mode == 2;
             presenter->update_options(present_options(settings.active()), machine.gpu());
@@ -883,11 +961,25 @@ int main(int argc, char** argv) {
             dw3::host::Host::stop();
         }
         // Real-time pacing against emulated time (exact NTSC/PAL frame period from the video clock). Fast-forward
-        // changes the speed; the sound is dropped while it lasts so it can neither crackle nor build up latency.
+        // changes the speed; audio is muted by default or plays sequenced music at 1x.
         const bool ff = fast_forward.active();
+        const auto& system = settings.active().system;
+        const int requested_music_divisor = dw3app::fast_forward_music_divisor(ff, system.fast_forward_music, system.fast_forward_speed);
+        const bool music_valid = audio_groups.set_fast_forward_music(requested_music_divisor);
+        const int music_divisor = music_valid ? requested_music_divisor : 1;
+        if (!music_valid && !music_unavailable_notified) {
+            SDL_Log("normal fast-forward music is unavailable for this disc; using muted fast-forward");
+            presenter->notify("FF music unavailable; muted");
+        }
+        music_unavailable_notified = !music_valid;
+        audio.set_discard(ff && music_divisor == 1);
+        audio.set_speed(music_divisor > 1 ? 1.0 : dw3app::game_speed_multiplier(settings.active().gameplay.game_speed));
+        if (music_divisor != active_music_divisor) {
+            active_music_divisor = music_divisor;
+            audio.reset_queue();
+        }
         if (ff != fast_forwarding) {
             fast_forwarding = ff;
-            audio.set_discard(ff);
             presenter->update_options(present_options(settings.active()), machine.gpu());
         }
         if (!unpaced || opt.audio) {
@@ -911,6 +1003,9 @@ int main(int argc, char** argv) {
     host->prepare_save_states();
     SDL_Log("booting %s", disc->c_str());
     auto result = host->run(on_frame);
+    if (opt.audit_ff_begin >= 0)
+        SDL_Log("music clock: seen=%llu skipped=%llu", static_cast<unsigned long long>(audio_groups.music_ticks_seen()),
+                static_cast<unsigned long long>(audio_groups.music_ticks_skipped()));
     if (opt.frame_stats) SDL_Log("frame stats:\n%s", frame_stats.report().c_str());
     if (result.end == dw3::host::RunResult::End::Fatal) {
         SDL_Log("FATAL: %s", result.fatal_message.c_str());

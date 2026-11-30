@@ -4,7 +4,9 @@
 
 #include <vector>
 
+#if DW3_HW_RENDERER
 #include "hw_presenter.h"
+#endif
 #include "window_icon.h"
 #include "software_presenter.h"
 
@@ -19,8 +21,9 @@ std::unique_ptr<Presenter> create_presenter(const char* title, int width, int he
                                             SDL_Window*& window) {
     std::string error;
     window = nullptr;
-    std::vector<dw3::GraphicsApi> apis;
     const bool software_only = choice == RendererChoice::Software;
+#if DW3_HW_RENDERER
+    std::vector<dw3::GraphicsApi> apis;
     if (choice == RendererChoice::Vulkan) apis = {dw3::GraphicsApi::Vulkan};
     else if (choice == RendererChoice::D3D12) apis = {dw3::GraphicsApi::D3D12};
     else if (choice == RendererChoice::Metal) apis = {dw3::GraphicsApi::Metal};
@@ -53,6 +56,7 @@ std::unique_ptr<Presenter> create_presenter(const char* title, int width, int he
         const char* api_name = api == dw3::GraphicsApi::D3D12 ? "Direct3D 12" : api == dw3::GraphicsApi::Metal ? "Metal" : "Vulkan";
         log(std::string(api_name) + " renderer unavailable: " + error);
     }
+#endif
     if (choice != RendererChoice::Auto && choice != RendererChoice::Software) return nullptr;
     if (!software_only) log("falling back to the software presentation path");
     SDL_WindowFlags software_flags = SDL_WINDOW_RESIZABLE;
