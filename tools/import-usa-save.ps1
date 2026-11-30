@@ -7,8 +7,10 @@ $project = Split-Path -Parent $lab
 $converter = Join-Path $project 'dw3-save-converter'
 $private = Join-Path $converter 'lab-private'
 $cli = Join-Path $converter 'src\cli.mjs'
-# Explicit real profile: the lab and the agent may override APPDATA.
-$source = 'C:\Users\Andre\AppData\Roaming\DW3Recomp\memcards\slot1.mcd'
+# Resolve the Windows roaming profile even when the lab overrides APPDATA.
+$roaming = [Environment]::GetFolderPath([Environment+SpecialFolder]::ApplicationData)
+if (!$roaming) { throw 'Windows roaming profile not found.' }
+$source = Join-Path $roaming 'DW3Recomp\memcards\slot1.mcd'
 $targetDir = Join-Path $lab 'lab-data\profile\DW3Recomp\memcards'
 $target = Join-Path $targetDir 'slot1.mcd'
 $node = (Get-Command node.exe -ErrorAction Stop).Source

@@ -183,8 +183,26 @@ struct GameplayHook {
             dw3_read32(ctx, a.gameMode) != kResultsMode ||
             dw3_read32(ctx, a.reportTick) != 0x27BDFFD0u ||
             dw3_read32(ctx, a.finaliseShareSignatureAt) != a.finaliseShareSignature ||
-            report < 0x80000000u || report >= 0x801FF000u ||
-            dw3_read32(ctx, report + 12) != 0 || dw3_read32(ctx, report + 16) != 1) return original();
+            report < 0x80000000u || report >= 0x801FF000u) return original();
+        self.quick_report_ = self.quick_report_owner_ = self.quick_report_window_ = 0;
+        // Parent report substate 8 displays the current partner's XP award.
+        // Substate 8 then advances to the original growth/skill sequence.
+        if (self.controller_.active().gameplay.quick_battle_results &&
+            dw3_read32(ctx, report + 12) == 1 && dw3_read32(ctx, report + 16) == 8) {
+            const uint32_t owner = ctx->r[5];
+            if (owner >= 0x80000000u && owner < 0x801FF000u) {
+                const uint32_t window = dw3_read32(ctx, owner + 8);
+                if (window >= 0x80000000u && window < 0x801FF000u &&
+                    dw3_read32(ctx, window + 296) == a.measureBox &&
+                    dw3_read32(ctx, window + 360) == a.measureBox + 0x4b0 &&
+                    dw3_read32(ctx, window + 368) == a.measureBox + 0x4c8) {
+                    self.quick_report_ = report;
+                    self.quick_report_owner_ = owner;
+                    self.quick_report_window_ = window;
+                }
+            }
+        }
+        if (dw3_read32(ctx, report + 12) != 0 || dw3_read32(ctx, report + 16) != 1) return original();
         self.xp_report_active_ = self.controller_.active().gameplay.xp_share && self.xp_eligibility_valid_;
         if (!self.xp_report_active_) return original();
         std::array<uint8_t, 3> fought{};
@@ -210,11 +228,39 @@ struct GameplayHook {
         auto original = [&] { self.machine_.lookup_original(a.reportPartnerTick)(ctx); };
         const uint32_t row = ctx->r[4];
         const auto ram = [](uint32_t p) { return p >= 0x80000000u && p < 0x801FF000u; };
-        if (!self.xp_report_active_ || !self.xp_eligibility_valid_ || ctx->resume ||
+        if (ctx->resume ||
             dw3_read32(ctx, a.gameMode) != kResultsMode ||
             dw3_read32(ctx, a.reportPartnerTick) != 0x27BDFFD8u ||
             dw3_read32(ctx, a.finaliseShareSignatureAt) != a.finaliseShareSignature ||
-            !ram(row) || dw3_read32(ctx, row + 16) != 20) return original();
+            !ram(row)) return original();
+        const uint32_t state = dw3_read32(ctx, row + 16);
+        const uint32_t notice = dw3_read32(ctx, row + 20);
+        // Both retail report dispatchers share these wait states. Type 0 is
+        // form level-up, type 3 partner level-up. Types 1/2/4/5 are other
+        // announcements and retain manual confirmation. Let the original
+        // window code finish printing/closing and advance its own state.
+        if (self.quick_row_ == row) self.quick_row_ = self.quick_owner_ = self.quick_window_ = 0;
+        if (self.controller_.active().gameplay.quick_battle_results &&
+            ((state == 25 && notice == 0) || (state == 45 && notice == 3))) {
+            const uint32_t owner = ctx->r[5];
+            const uint32_t report = dw3_read32(ctx, row + 80);
+            if (ram(owner) && ram(report)) {
+                const uint32_t window = dw3_read32(ctx, owner + 44);
+                // Verify the retail MAIN window methods, not just a plausible pointer.
+                if (ram(window) && dw3_read32(ctx, window + 296) == a.measureBox &&
+                    dw3_read32(ctx, window + 360) == a.measureBox + 0x4b0 &&
+                    dw3_read32(ctx, window + 368) == a.measureBox + 0x4c8 &&
+                    !dw3_read8(ctx, window + kWindowBoxFull)) {
+                    // Confirmation is actually consumed by MAIN's independent
+                    // window task, not the report task (which only draws the prompt).
+                    self.quick_row_ = row;
+                    self.quick_owner_ = owner;
+                    self.quick_window_ = window;
+                }
+            }
+            return original();
+        }
+        if (!self.xp_report_active_ || !self.xp_eligibility_valid_ || state != 20) return original();
         const uint32_t index = dw3_read32(ctx, row + 92), slot = dw3_read32(ctx, row + 232);
         if (index >= 3 || slot >= 3) return original();
         const uint32_t member = dw3_read32(ctx, a.partyMemberIds + index * 4);
@@ -239,10 +285,8 @@ struct GameplayHook {
         const uint32_t used_addr = a.battleRewardId + 7 + index * 4 + slot;
         const uint8_t used = dw3_read8(ctx, used_addr);
         const uint32_t count = dw3_read32(ctx, report + 112);
-        // Partner.battleDigivolve (four bytes before PartnerStats) is the entry
-        // ID marked ON in the status menu, or zero when starting as a rookie.
-        const uint32_t selected_form = dw3_read32(ctx, stats - 4);
-        const bool eligible = shared_form_eligible(alive, form, selected_form);
+        // All owned, equipped forms qualify, regardless of their ON status.
+        const bool eligible = shared_form_eligible(alive, form);
         const uint32_t before = entry_addr ? dw3_read32(ctx, entry_addr + 4) : 0;
         const uint8_t level_before = entry_addr ? dw3_read8(ctx, entry_addr + 2) : 0;
         dw3_write8(ctx, used_addr, eligible ? 1 : 0);
@@ -305,12 +349,52 @@ struct GameplayHook {
         dw3_write32(ctx, row + kShare, share);
         ctx->r[2] = share;
     }
+    // Scale the form award AFTER retail getDigimonExp clamps it to 10/50.
+    // Retail addDigimonExp handles all crossed levels and skill progression.
+    static void add_digimon_exp(RecompContext* ctx) {
+        auto& self = *instance;
+        const auto& a = game_addresses();
+        if (!ctx->resume && dw3_read32(ctx, a.gameMode) == kResultsMode &&
+            dw3_read32(ctx, a.finaliseShareSignatureAt) == a.finaliseShareSignature &&
+            ctx->r[6] > 0 && ctx->r[6] <= 50) {
+            ctx->r[6] = scaled_experience(ctx->r[6], xp_multiplier(self.controller_.active().gameplay.xp_multiplier));
+        }
+        self.machine_.lookup_original(a.addDigimonExp)(ctx);
+    }
     static void text_window_tick(RecompContext* ctx) {
         GameplayHooks& self = *instance;
         const auto& settings = self.controller_.active().gameplay;
-        const bool battle = dw3_read32(ctx, game_addresses().gameMode) == kBattleMode;
-        const TextSpeed speed = text_speed(battle && settings.battle_text_speed != 0 ? settings.battle_text_speed : settings.text_speed);
+        const auto& a = game_addresses();
+        const auto mode = dw3_read32(ctx, a.gameMode);
+        const bool battle = mode == kBattleMode;
         const uint32_t window = ctx->r[4];
+        const bool quick_partner = window == self.quick_window_ && self.quick_row_ && self.quick_owner_ &&
+            dw3_read32(ctx, self.quick_owner_ + 44) == window &&
+            ((dw3_read32(ctx, self.quick_row_ + 16) == 25 && dw3_read32(ctx, self.quick_row_ + 20) == 0) ||
+             (dw3_read32(ctx, self.quick_row_ + 16) == 45 && dw3_read32(ctx, self.quick_row_ + 20) == 3));
+        const bool quick_award = window == self.quick_report_window_ && self.quick_report_ && self.quick_report_owner_ &&
+            dw3_read32(ctx, self.quick_report_owner_ + 8) == window &&
+            dw3_read32(ctx, self.quick_report_ + 12) == 1 &&
+            dw3_read32(ctx, self.quick_report_ + 16) == 8;
+        const bool quick = !ctx->resume && settings.quick_battle_results && mode == kResultsMode && (quick_partner || quick_award);
+        auto original = [&] { self.machine_.lookup_original(a.textWindowTick)(ctx); };
+        if (quick && dw3_read32(ctx, window + kWindowState) == 2 && dw3_read32(ctx, window + 16) == 1) {
+            // MAIN consumes the newly pressed mask in this exact wait branch.
+            const uint32_t shift = dw3_read8(ctx, a.pad + 0xA4 + kConfirm);
+            if (shift < 16) {
+                const uint16_t mask = static_cast<uint16_t>(1u << shift);
+                const uint32_t pressed = a.pad + 0x48;
+                const uint16_t before = dw3_read16(ctx, pressed);
+                if (before & mask) return original();
+                dw3_write16(ctx, pressed, before | mask);
+                original();
+                dw3_write16(ctx, pressed, dw3_read16(ctx, pressed) & ~mask);
+                if (dw3_read32(ctx, window + kWindowState) != 2)
+                    std::fprintf(stderr, "Quick Results: level notice confirmed\n");
+                return;
+            }
+        }
+        const TextSpeed speed = quick ? TextSpeed::Instant : text_speed(battle && settings.battle_text_speed != 0 ? settings.battle_text_speed : settings.text_speed);
         const bool typing = dw3_read32(ctx, window + kWindowState) == kWindowPrinting && dw3_read8(ctx, window + kWindowTypewriter) != 0 &&
                             static_cast<int16_t>(dw3_read16(ctx, window + kWindowDelay)) > 0 && dw3_read8(ctx, window + kWindowBoxFull) == 0;
         if (speed != TextSpeed::Normal && typing) {
@@ -326,7 +410,7 @@ struct GameplayHook {
             // already printed) and make it pass for fast.
             dw3_write16(ctx, window + kWindowTimer, speed == TextSpeed::Fast ? dw3_read16(ctx, window + kWindowDelay) : 0);
         }
-        self.machine_.lookup_original(game_addresses().textWindowTick)(ctx);
+        original();
     }
     static void encounter_tick(RecompContext* ctx) {
         GameplayHooks& self = *instance;
@@ -350,6 +434,7 @@ GameplayHooks::GameplayHooks(dw3::Machine& machine, SettingsController& controll
     machine_.override_function(game_addresses().encounterTick, &GameplayHook::encounter_tick);
     machine_.override_function(game_addresses().attackTask, &GameplayHook::attack_task);
     machine_.override_function(game_addresses().finaliseShare, &GameplayHook::finalise_share);
+    machine_.override_function(game_addresses().addDigimonExp, &GameplayHook::add_digimon_exp);
     machine_.override_function(game_addresses().reportPartnerTick, &GameplayHook::report_partner_tick);
     machine_.override_function(game_addresses().reportTick, &GameplayHook::report_tick);
     machine_.override_function(game_addresses().battleFinishTick, &GameplayHook::battle_finish_tick);
@@ -361,6 +446,7 @@ GameplayHooks::~GameplayHooks() {
     machine_.override_function(game_addresses().encounterTick, nullptr);
     machine_.override_function(game_addresses().attackTask, nullptr);
     machine_.override_function(game_addresses().finaliseShare, nullptr);
+    machine_.override_function(game_addresses().addDigimonExp, nullptr);
     machine_.override_function(game_addresses().reportPartnerTick, nullptr);
     machine_.override_function(game_addresses().reportTick, nullptr);
     machine_.override_function(game_addresses().battleFinishTick, nullptr);

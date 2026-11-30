@@ -6,10 +6,10 @@
 
 namespace dw3app {
 
-// Experience multiplier for a gameplay.xp_multiplier choice (1x, 2x, 3x, 5x, 10x).
+// Experience multiplier for a gameplay.xp_multiplier choice (1x, 2x, 3x, 5x, 10x, 20x, 50x, 200x).
 inline int xp_multiplier(int choice) {
-    constexpr int kMultipliers[] = {1, 2, 3, 5, 10};
-    return kMultipliers[std::clamp(choice, 0, 4)];
+    constexpr int kMultipliers[] = {1, 2, 3, 5, 10, 20, 50, 200};
+    return kMultipliers[std::clamp(choice, 0, 7)];
 }
 
 // The game keeps a Digimon's experience in a field that tops out at this value.
@@ -27,8 +27,8 @@ inline uint32_t shared_experience(uint32_t original, uint32_t reward, bool enabl
     return enabled && reward > 0 && reward <= kMaxExperience ? std::max(original, reward) : original;
 }
 
-inline bool shared_form_eligible(bool alive, int equipped_form, uint32_t selected_form) {
-    return alive && equipped_form >= 4 && static_cast<uint32_t>(equipped_form) == selected_form;
+inline bool shared_form_eligible(bool alive, int equipped_form) {
+    return alive && equipped_form >= 4;
 }
 
 // Text speed (gameplay.text_speed): normal, fast, instant.

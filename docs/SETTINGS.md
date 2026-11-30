@@ -72,7 +72,8 @@ everything else applies immediately.
 | `gameplay.encounters` | `normal`, `half`, `off`, `double` | `--encounters` |
 | `gameplay.game_speed` | `1x`, `2x`, `3x`, `4x` | `--game-speed` |
 | `gameplay.god_mode` | bool | `--god-mode` |
-| `gameplay.xp_multiplier` | `1x`, `2x`, `3x`, `5x`, `10x` | `--xp-multiplier` |
+| `gameplay.xp_multiplier` | `1x`, `2x`, `3x`, `5x`, `10x`, `20x`, `50x`, `200x` | `--xp-multiplier` |
+| `gameplay.quick_battle_results` | `true`, `false` | `--quick-battle-results` |
 | `gameplay.xp_share` | bool | `--xp-share` |
 | `gameplay.fast_travel` | bool | `--fast-travel` (PAL only) |
 | `gameplay.text_speed` | `normal`, `fast`, `instant` | `--text-speed` |
@@ -90,8 +91,8 @@ All of these default to the original game and apply immediately; they also appea
   The fast-forward keys below still override it while active (and silence the sound by default).
 - **God mode** makes the party take no damage and defeat enemies with the first hit that lands, in every battle. Items
   and status effects are untouched. It is off by default and not meant for a first playthrough.
-- **XP multiplier** (1x, 2x, 3x, 5x, 10x) scales the experience each Digimon receives when a won battle's results are
-  applied; the results screen lists the scaled award, and the total stays capped at the game's 999,999.
+- **XP multiplier** (1x, 2x, 3x, 5x, 10x, 20x, 50x, 200x) scales rookie experience and form Skill EXP when a won battle's results are applied. Rookie XP stays capped at 999,999; form XP is scaled after the retail award cap, and the original growth routine handles multiple level-ups up to level 99.
+- **Quick Results** automatically confirms individual partner XP awards and ordinary rookie and form level-up messages; unlocks, skills and final rewards remain manual. Default off (enabled by the PAL lab launcher).
 - **Text speed** sets how quickly message boxes print (dialogue, menu descriptions, battle text). `fast` prints three
   characters per frame instead of one every few frames; `instant` prints each box at once and still waits for the
   button to close it. Pauses written into the text and scripted timing are unchanged.

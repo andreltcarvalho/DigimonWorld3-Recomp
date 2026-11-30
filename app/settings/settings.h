@@ -86,8 +86,9 @@ struct Settings {
         int encounters = 0;          // choice: normal, half, off, double
         int game_speed = 0;          // choice: 1x, 2x, 3x, 4x
         bool god_mode = false;       // the party takes no damage and defeats enemies in one hit
-        int xp_multiplier = 0;       // choice: 1x, 2x, 3x, 5x, 10x (experience from won battles)
+        int xp_multiplier = 0;       // choice: 1x, 2x, 3x, 5x, 10x, 20x, 50x, 200x (experience from won battles)
         bool xp_share = false;       // full base partner XP for each occupied result row
+        bool quick_battle_results = false; // auto-confirm ordinary level-up notices
         bool fast_travel = false;    // experimental PAL map travel
         int battle_text_speed = 0;   // inherit, fast, instant; only changes battle message printing
         int text_speed = 0;          // choice: normal, fast, instant (how quickly message windows print)

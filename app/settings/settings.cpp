@@ -34,7 +34,7 @@ constexpr std::string_view kSpeeds[] = {"2x", "4x", "unlimited"};
 constexpr std::string_view kFastForwardMusic[] = {"muted", "normal"};
 constexpr std::string_view kEncounters[] = {"normal", "half", "off", "double"};
 constexpr std::string_view kGameSpeeds[] = {"1x", "2x", "3x", "4x"};
-constexpr std::string_view kXpMultipliers[] = {"1x", "2x", "3x", "5x", "10x"};
+constexpr std::string_view kXpMultipliers[] = {"1x", "2x", "3x", "5x", "10x", "20x", "50x", "200x"};
 constexpr std::string_view kTextSpeeds[] = {"normal", "fast", "instant"};
 constexpr std::string_view kBattleTextSpeeds[] = {"inherit", "fast", "instant"};
 constexpr std::string_view kPads[] = {"auto", "1", "2", "3", "4"};
@@ -198,8 +198,10 @@ const SettingInfo kSettings[] = {
      Group::Gameplay, Type::Choice, Apply::Live, 0, 0, kTextSpeeds, false, DW3_FIELD(gameplay.text_speed)},
     {"gameplay.battle_text_speed", "Battle text", "Overrides text print speed in battle only; never skips a decision or message.",
      Group::Gameplay, Type::Choice, Apply::Live, 0, 0, kBattleTextSpeeds, false, DW3_FIELD(gameplay.battle_text_speed)},
-    {"gameplay.xp_share", "Full XP share", "Living partners receive full base XP, including benched partners; only the form marked ON receives full form XP.",
+    {"gameplay.xp_share", "Full XP share", "Living partners receive full base XP, including benched partners; all equipped forms receive full form XP.",
      Group::Gameplay, Type::Bool, Apply::Live, 0, 0, {}, false, DW3_FIELD(gameplay.xp_share)},
+    {"gameplay.quick_battle_results", "Quick battle results", "Automatically confirms ordinary level-up notices; new skills, forms and rewards still require confirmation.",
+     Group::Gameplay, Type::Bool, Apply::Live, 0, 0, {}, false, DW3_FIELD(gameplay.quick_battle_results)},
     {"gameplay.fast_travel", "Fast travel", "Experimental (Europe only): select a visited area on the map and confirm twice to travel through an open original door.",
      Group::Gameplay, Type::Bool, Apply::Live, 0, 0, {}, false, DW3_FIELD(gameplay.fast_travel)},
 };

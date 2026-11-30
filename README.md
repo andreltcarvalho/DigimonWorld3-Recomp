@@ -1,7 +1,9 @@
 # Digimon World 3 Recomp
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/690-digimon-world-3/)
 
-Digimon World 3 (PS1, USA) running as a native program on your PC. It isn't an emulator. The game's code was
+> **PAL quality-of-life branch.** This experimental branch of [ArmDucks' Recomp](https://github.com/ArmDucks/DigimonWorld3-Recomp) targets *Digimon World 2003* (SLES-03936). It includes PAL display fixes, faster battle text, Quick Battle Results, shared partner and form XP, XP multipliers up to 200×, normal-speed music during fixed fast-forward, and optional fast travel through reversible routes. See the [Windows lab guide and validation notes](docs/PAL_QOL_LAB.md) and the [settings reference](docs/SETTINGS.md).
+
+Digimon World 3 (USA) and Digimon World 2003 (Europe) run as native programs on your PC. The game's code was
 translated ahead of time into code your machine runs directly, so it starts fast, sits well on handhelds and gives us
 room to do things an emulator can't do cleanly.
 
@@ -34,6 +36,8 @@ You need your own copy of the game. Nothing from the disc is in this repo or in 
 Every option lives in an in-game settings screen, and in a plain `settings.toml`.
 
 ## Running it
+
+For this branch on Windows, use the isolated profile and commands in the [PAL lab guide](docs/PAL_QOL_LAB.md#run-the-windows-lab). The steps below describe the standard upstream setup flow.
 
 1. Get a dump of your own disc as a `.cue` / `.bin` pair.
 2. Start the program. First launch opens a setup window that asks for the `.cue`, checks it's the right game

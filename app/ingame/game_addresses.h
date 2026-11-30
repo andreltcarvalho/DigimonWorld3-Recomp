@@ -19,6 +19,7 @@ struct GameAddresses {
     uint32_t finaliseShare;
     uint32_t finaliseShareSignature;
     uint32_t finaliseShareSignatureAt;
+    uint32_t addDigimonExp;
     uint32_t battleRewardId;
     uint32_t battleRewardTable;
     uint32_t partyMemberIds;
@@ -57,6 +58,7 @@ inline constexpr GameAddresses kUsaAddresses{
     .finaliseShare = 0x80084170,
     .finaliseShareSignature = 0x8e032744,
     .finaliseShareSignatureAt = 0x800841AC,
+    .addDigimonExp = 0x80085CAC,
     .battleRewardId = 0x80042790,
     .battleRewardTable = 0x80086174,
     .partyMemberIds = 0x80048558,
@@ -96,6 +98,7 @@ inline constexpr GameAddresses kEuropeAddresses{
     .finaliseShare = 0x80084A2C,
     .finaliseShareSignature = 0x8e032750,
     .finaliseShareSignatureAt = 0x80084A68,
+    .addDigimonExp = 0x800865C0,
     .battleRewardId = 0x80042B84,
     .battleRewardTable = 0x80086A88,
     .partyMemberIds = 0x80048DA4,

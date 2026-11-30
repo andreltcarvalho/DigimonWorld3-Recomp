@@ -1,8 +1,22 @@
 # European quality-of-life lab
 
-Baseline: ArmDucks/DigimonWorld3-Recomp `bc4340b2067e5a721f895d078db28d26d1891fba`.
+Based on [ArmDucks/DigimonWorld3-Recomp](https://github.com/ArmDucks/DigimonWorld3-Recomp) at `bc4340b2067e5a721f895d078db28d26d1891fba`.
 
-The lab is independent of the USA fast-forward music lab, its memory cards and the installed games. Disc images are read-only inputs. Do not use a live memory card for testing.
+## Run the Windows lab
+
+1. Clone this branch into a folder named `ArmDucks-PAL-QoL`. Use your own SLES-03936 disc and place its CUE at `game/Digimon World 2003 (Europe).cue`, with the BIN where that CUE expects it. Disc images, generated game code, and memory cards stay local.
+2. With Clang, CMake, Ninja, and the Windows build tools available, build the software-renderer executable from the checkout. See [Building](BUILDING.md) for toolchain and dependency details.
+
+   ```powershell
+   cmake -S . -B build/pal-check -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DDW3_HW_RENDERER=OFF -DDW3_FETCH_SDL=ON
+   cmake --build build/pal-check --target dw3recomp
+   ```
+
+3. For automatic module preparation, put the Zig toolchain from the upstream Windows distribution beside the built executable in `build/pal-check/app/toolchain`. The lab also recognizes the toolchain staged by the converter's private EU runtime. If you supply a locally compiled `build/pal-check/dw3game.dll`, regenerate it from the branch's current PAL configuration after changes to the recompiler or its configuration.
+4. Put a **copy** of your PAL memory card at `lab-data/profile/DW3Recomp/memcards/slot1.mcd`. To migrate a USA card instead, clone the [save converter](https://github.com/andreltcarvalho/dw3-save-converter) as a sibling named `dw3-save-converter`, install Node.js 20 or later, and create the `dw3-save-converter/lab-private` and `ArmDucks-PAL-QoL/lab-data/profile` directories. With Recomp closed, run `./tools/import-usa-save.ps1`. It reads the USA card from your Windows roaming profile and backs up the previous lab card when replacing it. See [converter validation](https://github.com/andreltcarvalho/dw3-save-converter/blob/master/docs/VALIDATION.md) for experimental migration limits.
+5. Run `./tools/run-pal-lab.ps1`. The launcher enables Quick Battle Results by default. Pass `-QuickBattleResults:$false` to turn it off, and use `-XpShare`, `-BattleText instant`, `-FastMusic`, and `-FastTravel` to enable the other features. With `-PrepareOnly`, the script prepares the module and exits before gameplay. With `-SmokeTest`, it runs on a disposable profile.
+
+The Windows executable enforces the lab profile. Use the launcher to set the profile paths and supply `--no-config`. The [settings guide](SETTINGS.md#gameplay-options) describes each in-game option.
 
 ## P0: save isolation and publication
 
@@ -33,9 +47,12 @@ Run `tools/run-pal-lab.ps1` to test the isolated software build. That build does
 - Real PAL player test: partner rewards 224/224/224 and 225/0/225 were logged, but no form XP hooks ran. The generated results update called the partner substate dispatcher directly, bypassing host overrides. Added the regional dispatcher addresses to `exe.dynamic_calls`, regenerated the PAL module and verified its call now goes through `dw3_call`. Rebuilt both the DLL and application. The actual form reward still needs a repeat game test.
 - FF Music: PAL wrapper 0x8002FABC, located by matching the USA wrapper's instructions and checking its single call from the PAL dispatcher at 0x8002F66C. Regenerated the module with the dynamic call, and built it locally using Clang/CMake after Zig failed a cache rename under the sandbox. An audit with the converted card reached the field, recorded 1554 music ticks at 2x of which exactly 777 were skipped, then exited normally. The original card and lab copy retained the same SHA-256. Audible quality still needs testing.
 
-Test launcher: `tools/run-pal-lab.ps1 -FastMusic -XpShare -BattleText instant`. Without these flags, defaults remain original. Add `-SmokeTest` to run an unattended boot audit. The GPU-only effects still require the separate GPU build. Relevant unit suites: 13 gameplay/settings, 45 in-game settings, 158 SPU, and 877 recompiler tests passed; 8 disc-dependent recompiler tests skipped. Two unrelated full settings-suite file-replacement tests failed under sandbox filesystem restrictions.
+Test launcher: `tools/run-pal-lab.ps1 -FastMusic -XpShare -BattleText instant`. Add `-SmokeTest` for an unattended boot audit. GPU effects require a GPU-enabled build.
 
-Follow-up XP policy: a player test confirmed form XP was granted to all nine equipped forms. Shared form XP is now restricted to the owned, equipped entry marked ON in each living partner's status menu (including bench members). No selected form means no form XP; rookie XP remains shared. The original report/grant path remains unchanged.
+Follow-up XP policy: a player test confirmed form XP was granted to all nine equipped forms. Shared form XP now applies to every owned, equipped form (up to three per living partner, including bench members), regardless of ON status. Unequipped forms and defeated partners receive no shared form XP. The original report/grant path remains unchanged.
+
+- **XP multiplier** adds 20×, 50× and 200×. Rookie XP retains the 999,999 cap. Form Skill EXP is multiplied after the original per-battle award cap, and the original growth routine processes level-ups and skills.
+- **Quick Battle Results** confirms individual partner XP awards and standard rookie or form level-ups. Skill and form unlocks and the final reward screen still require input. The application setting defaults to off. The lab launcher enables it by default.
 
 ## Phase 3: experimental fast travel (PAL)
 
@@ -65,7 +82,13 @@ observations, not certified fixes.
 - Open the original world map, select a visited area, and press confirm twice. Selecting the current area, an unavailable area, or cancelling does not move the player. The original map's grouped areas can contain multiple field maps; the route selects a reachable visited entry through an original door.
 - The route graph is built from original stage-overlay door tables on the player's PAL disc. Both door conditions are checked through the game's own flag function; uncertain slot tables and local predicates are rejected. All intermediate maps must already have been visited. Travel writes only the original arrival fields and uses the original mode-request function. No new save fields or progression flags.
 - The rebuilt PAL module routes the original world-map update through the host override. All 49 in-game tests passed with the real disc, which yielded 466 accepted door records. An 8800-frame automated audit loaded a disposable copy of the current converted card, selected a different visited map area, confirmed twice and reached the destination without crashing. The card SHA-256 was unchanged. Broader route coverage and story-state testing remain pending; the feature stays off by default.
-- Follow-up: the original global story-progress predicate (0x70) is now evaluated instead of rejected. For regions not connected by walking routes, travel requires an open way out of the origin and an open original entrance and exit at the destination, with all relevant endpoints visited. Replaying the current test card's flags and disc records makes all six previously rejected area selections eligible (34 eligible areas). The 51 in-game tests pass; actual intercontinental arrival still needs player testing.
+- The original global story-progress predicate (0x70) is evaluated when checking doors. Destinations in areas disconnected by the current door graph are unavailable through the map shortcut.
+
+## Publication validation
+
+The Windows software build completed. The in-game, settings, recompiler, renderer and runtime suites passed 3,752 tests with 10 skips. The in-game suite included the European disc's door graph. The Windows card publication script passed all three synthetic checks. The generated USA and European battle reports both dispatch the Skill EXP award through the existing function table, which reaches the runtime hook.
+
+The 200× reward path and Quick Battle Results have automated coverage. This publication pass did not replay a won battle or test the GPU renderer. Earlier boot and gameplay observations above are tied to the builds described there.
 
 ## Roadmap and acceptance gates
 
@@ -73,7 +96,7 @@ observations, not certified fixes.
 2. Battle text: validate the new battle-specific rendering speeds in a battle. Add redundant-text skip only after tracing the message types and explicit confirmation/warning paths.
 3. Fast-forward music: validate 4x and audible transitions between maps, menus and battles.
 4. Fast travel: experimental PAL integration implemented and one real route verified; exercise more maps and progression states before enabling by default.
-5. XP share: implementation now includes the battle-end eligibility snapshot, bench report initialization, full partner and eligible form awards. The snapshot is cleared on state load or a new battle; loading directly into an ongoing result report falls back to the original behavior. In-game hooks are covered by a mock guest integration test for both regional address layouts (including KO recovery to 1 HP, bench inclusion, selected form reward, original flag restoration and missing snapshot). Final acceptance still requires a won battle on the real European module and inspection of the reported and applied rewards.
+5. XP share and Quick Battle Results: retest won battles on the current European build with defeated and benched partners, multiple levels in one battle, and mixed level-up and unlock notices. The eligibility snapshot clears on state load or a new battle. Loading directly into an ongoing result report uses the original eligibility behavior.
 
 Keep each feature independently switchable, avoid balance changes, preserve standard PS1 memory cards, and prepare separate reviewable changes.
 

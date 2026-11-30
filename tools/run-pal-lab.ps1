@@ -1,4 +1,4 @@
-param([switch]$SmokeTest, [switch]$CurrentUSA, [switch]$PrepareOnly, [switch]$XpShare, [switch]$FastMusic, [switch]$FastTravel, [ValidateSet('inherit','fast','instant')][string]$BattleText = 'inherit')
+param([switch]$SmokeTest, [switch]$CurrentUSA, [switch]$PrepareOnly, [switch]$XpShare, [switch]$FastMusic, [switch]$FastTravel, [switch]$QuickBattleResults = $true, [ValidateSet('inherit','fast','instant')][string]$BattleText = 'inherit')
 
 $ErrorActionPreference = 'Stop'
 if ($CurrentUSA -and !$SmokeTest) { throw 'CurrentUSA is only supported for disposable smoke tests.' }
@@ -42,7 +42,9 @@ if ($SmokeTest) {
     New-Item -ItemType Directory -Path $run | Out-Null
     New-Item -ItemType Directory -Path $local,$temp,(Split-Path -Parent $card) -Force | Out-Null
     if ($CurrentUSA) {
-        $usa = 'C:\Users\Andre\AppData\Roaming\DW3Recomp\memcards\slot1.mcd'
+        $roaming = [Environment]::GetFolderPath([Environment+SpecialFolder]::ApplicationData)
+        if (!$roaming) { throw 'Windows roaming profile not found.' }
+        $usa = Join-Path $roaming 'DW3Recomp\memcards\slot1.mcd'
         $usaHash = (Get-FileHash -LiteralPath $usa -Algorithm SHA256).Hash
         $usaCopy = Join-Path $run 'source-usa.mcd'
         [IO.File]::Copy($usa, $usaCopy, $false)
@@ -68,6 +70,7 @@ foreach ($key in $envMap.Keys) {
 }
 $gameArgs = @('--disc', $disc, '--no-config', '--renderer', 'software', '--window-size', '960x720', '--battle-text-speed', $BattleText)
 if ($XpShare) { $gameArgs += '--xp-share' }
+if ($QuickBattleResults) { $gameArgs += '--quick-battle-results' }
 if ($FastTravel) { $gameArgs += '--fast-travel' }
 if ($FastMusic) { $gameArgs += @('--fast-forward-music', 'normal', '--fast-forward-speed', '2x') }
 if ($SmokeTest) {

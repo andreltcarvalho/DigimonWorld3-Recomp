@@ -58,6 +58,7 @@ constexpr Labels kLabels[] = {
     {"gameplay.text_speed", "Text Speed", 1},
     {"gameplay.battle_text_speed", "Battle Text", 1},
     {"gameplay.xp_share", "XP Share", 1},
+    {"gameplay.quick_battle_results", "Quick Results", 1},
     {"gameplay.fast_travel", "Fast Travel", 1},
 };
 

@@ -18,7 +18,7 @@ public:
     ~GameplayHooks();
     GameplayHooks(const GameplayHooks&) = delete;
     GameplayHooks& operator=(const GameplayHooks&) = delete;
-    void reset_xp_report() { xp_eligibility_valid_ = false; xp_report_active_ = false; }
+    void reset_xp_report() { xp_eligibility_valid_ = false; xp_report_active_ = false; quick_row_ = quick_owner_ = quick_window_ = quick_report_ = quick_report_owner_ = quick_report_window_ = 0; }
     bool xp_checkpoint_blocked(uint32_t mode) const {
         return (mode == 6 || mode == 0x14) &&
             (controller_.active().gameplay.xp_share || xp_report_active_);
@@ -31,6 +31,7 @@ public:
         if (mode == 6 && previous_mode_ != 6) reset_xp_report();
         previous_mode_ = mode;
         if (mode != 0x10) travel_pending_ = 0;
+        if (mode != 0x14) quick_row_ = quick_owner_ = quick_window_ = quick_report_ = quick_report_owner_ = quick_report_window_ = 0;
     }
 
 private:
@@ -41,6 +42,8 @@ private:
     bool xp_eligibility_valid_ = false;
     bool xp_report_active_ = false;
     uint32_t previous_mode_ = 0;
+    uint32_t quick_row_ = 0, quick_owner_ = 0, quick_window_ = 0;
+    uint32_t quick_report_ = 0, quick_report_owner_ = 0, quick_report_window_ = 0;
     std::filesystem::path travel_disc_;
     std::function<void(const std::string&)> travel_notify_;
     std::vector<TravelDoor> travel_doors_;

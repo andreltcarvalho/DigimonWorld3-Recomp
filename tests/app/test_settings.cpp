@@ -430,13 +430,12 @@ TEST(Experience, FullSharePreservesOriginalUnlessEnabledAndRewardValid) {
     EXPECT_EQ(shared_experience(30, 1000000, true), 30u);
 }
 
-TEST(Experience, SharedFormsRequireLivingPartnerAndSelectedForm) {
-    EXPECT_TRUE(shared_form_eligible(true, 9, 9));
-    EXPECT_FALSE(shared_form_eligible(false, 9, 9));
-    EXPECT_FALSE(shared_form_eligible(true, -1, 9));
-    EXPECT_FALSE(shared_form_eligible(true, 3, 3));
-    EXPECT_FALSE(shared_form_eligible(true, 9, 10));
-    EXPECT_FALSE(shared_form_eligible(true, 9, 0));
+TEST(Experience, SharedFormsRequireLivingPartnerAndEquippedForm) {
+    EXPECT_TRUE(shared_form_eligible(true, 9));
+    EXPECT_TRUE(shared_form_eligible(true, 10));
+    EXPECT_FALSE(shared_form_eligible(false, 9));
+    EXPECT_FALSE(shared_form_eligible(true, -1));
+    EXPECT_FALSE(shared_form_eligible(true, 3));
 }
 
 TEST(GameplaySettings, ValuesRoundTripThroughToml) {
@@ -445,6 +444,13 @@ TEST(GameplaySettings, ValuesRoundTripThroughToml) {
     EXPECT_TRUE(set(s, "gameplay.game_speed", "3x"));
     EXPECT_TRUE(set(s, "gameplay.god_mode", "true"));
     EXPECT_TRUE(set(s, "gameplay.xp_multiplier", "5x"));
+    EXPECT_TRUE(set(s, "gameplay.xp_multiplier", "20x"));
+    EXPECT_EQ(xp_multiplier(s.gameplay.xp_multiplier), 20);
+    EXPECT_TRUE(set(s, "gameplay.xp_multiplier", "50x"));
+    EXPECT_EQ(xp_multiplier(s.gameplay.xp_multiplier), 50);
+    EXPECT_TRUE(set(s, "gameplay.xp_multiplier", "200x"));
+    EXPECT_EQ(xp_multiplier(s.gameplay.xp_multiplier), 200);
+    EXPECT_TRUE(set(s, "gameplay.quick_battle_results", "true"));
     EXPECT_TRUE(set(s, "gameplay.text_speed", "instant"));
     EXPECT_FALSE(set(s, "gameplay.text_speed", "slow"));
     EXPECT_FALSE(set(s, "gameplay.game_speed", "9x"));
@@ -459,8 +465,11 @@ TEST(Experience, MultiplierFollowsTheChoice) {
     EXPECT_EQ(xp_multiplier(2), 3);
     EXPECT_EQ(xp_multiplier(3), 5);
     EXPECT_EQ(xp_multiplier(4), 10);
+    EXPECT_EQ(xp_multiplier(5), 20);
+    EXPECT_EQ(xp_multiplier(6), 50);
     EXPECT_EQ(xp_multiplier(-1), 1);
-    EXPECT_EQ(xp_multiplier(9), 10);
+    EXPECT_EQ(xp_multiplier(7), 200);
+    EXPECT_EQ(xp_multiplier(9), 200);
 }
 
 TEST(Experience, AwardScalesAndStopsAtTheFieldMaximum) {
@@ -469,6 +478,13 @@ TEST(Experience, AwardScalesAndStopsAtTheFieldMaximum) {
     EXPECT_EQ(scaled_experience(0, 10), 0u);
     EXPECT_EQ(scaled_experience(100000, 10), kMaxExperience);
     EXPECT_EQ(scaled_experience(0xFFFFFFFFu, 10), kMaxExperience);
+    EXPECT_EQ(scaled_experience(6, 20), 120u);
+    EXPECT_EQ(scaled_experience(6, 50), 300u);
+    EXPECT_EQ(scaled_experience(10, 200), 2000u);
+    EXPECT_EQ(scaled_experience(50, 200), 10000u);
+    EXPECT_EQ(scaled_experience(5000, 200), kMaxExperience);
+    EXPECT_EQ(scaled_experience(20000, 50), kMaxExperience);
+    EXPECT_EQ(scaled_experience(0xFFFFFFFFu, 50), kMaxExperience);
     EXPECT_EQ(scaled_experience(6, 0), 6u);
 }
 

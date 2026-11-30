@@ -165,9 +165,179 @@ void xp_fixture_finish(RecompContext* c) {
     }
     dw3_write32(c, c->r[4] + 20, 1);
 }
+void quick_results_fixture(RecompContext* c) {
+    const auto row = c->r[4];
+    const auto owner = c->r[5];
+    const auto window = dw3_read32(c, owner + 44);
+    if (dw3_read8(c, window + 195))
+        dw3_write32(c, row + 16, 22); // model original completion
+    dw3_write32(c, row + 304, dw3_read32(c, row + 304) + 1);
+}
+void quick_measure_fixture(RecompContext* c) {
+    dw3_write8(c, c->r[4] + 195, 1);
+    c->r[5] = 0; // exercise preservation of guest arguments
+}
+void quick_window_fixture(RecompContext* c) {
+    const auto& a = game_addresses();
+    if (dw3_read16(c, a.pad + 0x48) & (1u << dw3_read8(c, a.pad + 0xA4 + kConfirm)))
+        dw3_write8(c, c->r[4] + 195, 1);
+}
+void quick_award_fixture(RecompContext* c) {
+    const auto report = c->r[4];
+    const auto window = dw3_read32(c, c->r[5] + 8);
+    if (dw3_read32(c, report + 16) == 8 && dw3_read8(c, window + 195))
+        dw3_write32(c, report + 16, 10);
+}
 }
 
-TEST(XpShareHooks, IncludesBenchAndOnlySelectedFormButExcludesKoInBothRegions) {
+TEST(QuickResults, AutoConfirmsPartnerAwardButNotFinalRewards) {
+    for (bool europe : {false, true}) {
+        select_game_addresses(europe);
+        const auto& a = game_addresses();
+        const RecompFuncEntry funcs[] = {{a.textWindowTick, quick_window_fixture}, {a.reportTick, quick_award_fixture}};
+        const RecompSegment segs[] = {{"MAIN", 0x80010000, 0x100000, 0, funcs, 2, nullptr, 0, nullptr, 0, 0, nullptr, 0, nullptr}};
+        dw3::Machine m(segs);
+        auto* c = &m.ctx();
+        Settings s; s.gameplay.quick_battle_results = true;
+        SettingsController controller(s, s, nullptr, {});
+        GameplayHooks hooks(m, controller);
+        constexpr uint32_t owner = 0x80113000, window = 0x80114000;
+        dw3_write32(c, a.gameMode, 0x14);
+        dw3_write32(c, a.reportTick, 0x27BDFFD0u);
+        dw3_write32(c, a.finaliseShareSignatureAt, a.finaliseShareSignature);
+        dw3_write8(c, a.pad + 0xA4 + kConfirm, 14);
+        dw3_write32(c, owner + 8, window);
+        dw3_write32(c, window + 296, a.measureBox);
+        dw3_write32(c, window + 360, a.measureBox + 0x4b0);
+        dw3_write32(c, window + 368, a.measureBox + 0x4c8);
+        dw3_write32(c, window + 12, 2);
+        dw3_write32(c, window + 16, 1);
+        dw3_write32(c, kTestReport + 12, 1);
+        for (uint32_t state : {8u,8u,8u,21u,25u,50u,51u,52u}) {
+            dw3_write32(c, kTestReport + 16, state);
+            dw3_write8(c, window + 195, 0);
+            dw3_write16(c, a.pad + 0x48, 0x10);
+            c->r[4] = kTestReport; c->r[5] = owner;
+            m.lookup(a.reportTick)(c);
+            c->r[4] = window;
+            m.lookup(a.textWindowTick)(c);
+            c->r[4] = kTestReport; c->r[5] = owner;
+            m.lookup(a.reportTick)(c);
+            EXPECT_EQ(dw3_read32(c, kTestReport + 16), state == 8 ? 10u : state);
+            EXPECT_EQ(dw3_read16(c, a.pad + 0x48), 0x10u);
+        }
+    }
+    select_game_addresses(false);
+}
+
+TEST(QuickResults, AutoConfirmsOnlyLevelNoticesAndRestoresInput) {
+    for (bool europe : {false, true}) {
+        select_game_addresses(europe);
+        const auto& a = game_addresses();
+        const RecompFuncEntry funcs[] = {{a.measureBox, quick_measure_fixture}, {a.textWindowTick, quick_window_fixture}, {a.reportPartnerTick, quick_results_fixture}};
+        const RecompSegment segs[] = {{"MAIN", 0x80010000, 0x100000, 0, funcs, 3, nullptr, 0, nullptr, 0, 0, nullptr, 0, nullptr}};
+        dw3::Machine m(segs);
+        auto* c = &m.ctx();
+        Settings s; s.gameplay.quick_battle_results = true;
+        SettingsController controller(s, s, nullptr, {});
+        GameplayHooks hooks(m, controller);
+        dw3_write32(c, a.gameMode, 0x14);
+        dw3_write32(c, a.reportPartnerTick, 0x27BDFFD8u);
+        dw3_write32(c, a.finaliseShareSignatureAt, a.finaliseShareSignature);
+        dw3_write8(c, a.pad + 0xA4 + kConfirm, 14);
+        const uint32_t pad = a.pad + 0x48;
+        constexpr uint32_t owner = 0x80113000, window = 0x80114000;
+        dw3_write32(c, kTestRow + 80, kTestReport);
+        dw3_write32(c, owner + 44, window);
+        dw3_write32(c, window + 296, a.measureBox);
+        dw3_write32(c, window + 360, a.measureBox + 0x4b0);
+        dw3_write32(c, window + 368, a.measureBox + 0x4c8);
+        dw3_write32(c, window + 12, 2);
+        dw3_write32(c, window + 16, 1);
+        for (uint32_t state : {20u,25u,45u,50u}) {
+            for (uint32_t notice = 0; notice < 6; ++notice) {
+                dw3_write32(c, kTestRow + 16, state);
+                dw3_write32(c, kTestRow + 20, notice);
+                dw3_write16(c, pad, 0x10);
+                dw3_write32(c, kTestRow + 304, 0);
+                dw3_write8(c, window + 195, 0);
+                dw3_write32(c, kTestReport + 116, 0);
+                c->r[4] = kTestRow;
+                c->r[5] = owner;
+                m.lookup(a.reportPartnerTick)(c);
+                const bool skip = (state == 25 && notice == 0) || (state == 45 && notice == 3);
+                EXPECT_EQ(dw3_read32(c, kTestRow + 16), state);
+                c->r[4] = window;
+                m.lookup(a.textWindowTick)(c);
+                c->r[4] = kTestRow;
+                c->r[5] = owner;
+                m.lookup(a.reportPartnerTick)(c);
+                EXPECT_EQ(dw3_read32(c, kTestRow + 16), skip ? 22u : state);
+                EXPECT_EQ(dw3_read16(c, pad), 0x10u);
+                EXPECT_EQ(dw3_read32(c, kTestRow + 304), 2u);
+            }
+        }
+        dw3_write32(c, kTestRow + 16, 25);
+        dw3_write32(c, kTestRow + 20, 0);
+        dw3_write8(c, window + 195, 0);
+        dw3_write32(c, window + 16, 1);
+        dw3_write16(c, pad, 0x4000);
+        c->r[4] = kTestRow;
+        c->r[5] = owner;
+        m.lookup(a.reportPartnerTick)(c);
+        c->r[4] = window;
+        m.lookup(a.textWindowTick)(c);
+        c->r[4] = kTestRow;
+        c->r[5] = owner;
+        m.lookup(a.reportPartnerTick)(c);
+        EXPECT_EQ(dw3_read16(c, pad), 0x4000u); // real confirm preserved
+        EXPECT_EQ(dw3_read32(c, kTestRow + 16), 22u);
+        controller.set("gameplay.quick_battle_results", "false");
+        dw3_write32(c, kTestRow + 16, 25);
+        dw3_write32(c, kTestReport + 116, 0);
+        dw3_write8(c, window + 195, 0);
+        dw3_write16(c, pad, 0);
+        c->r[4] = kTestRow;
+        c->r[5] = owner;
+        m.lookup(a.reportPartnerTick)(c);
+        EXPECT_EQ(dw3_read32(c, kTestRow + 16), 25u);
+    }
+    select_game_addresses(false);
+}
+
+TEST(XpMultiplierHooks, ScalesFormAwardAfterRetailCapInBothRegions) {
+    for (bool europe : {false, true}) {
+        select_game_addresses(europe);
+        const auto& a = game_addresses();
+        const RecompFuncEntry funcs[] = {{a.addDigimonExp, +[](RecompContext* c) { c->r[2] = c->r[6]; }}};
+        const RecompSegment segs[] = {{"MAIN", 0x80010000, 0x100000, 0, funcs, 1, nullptr, 0, nullptr, 0, 0, nullptr, 0, nullptr}};
+        dw3::Machine m(segs);
+        auto* c = &m.ctx();
+        Settings s;
+        SettingsController controller(s, s, nullptr, {});
+        controller.set("gameplay.xp_multiplier", "200x");
+        GameplayHooks hooks(m, controller);
+        dw3_write32(c, a.gameMode, 0x14);
+        dw3_write32(c, a.finaliseShareSignatureAt, a.finaliseShareSignature);
+        for (uint32_t award : {1u, 10u, 50u}) {
+            c->r[6] = award;
+            m.lookup(a.addDigimonExp)(c);
+            EXPECT_EQ(c->r[2], award * 200);
+        }
+        dw3_write32(c, a.gameMode, 6);
+        c->r[6] = 50;
+        m.lookup(a.addDigimonExp)(c);
+        EXPECT_EQ(c->r[2], 50u);
+        dw3_write32(c, a.gameMode, 0x14);
+        controller.set("gameplay.xp_multiplier", "1x");
+        c->r[6] = 50;
+        m.lookup(a.addDigimonExp)(c);
+        EXPECT_EQ(c->r[2], 50u);
+    }
+    select_game_addresses(false);
+}
+
+TEST(XpShareHooks, IncludesBenchAndAllEquippedFormsButExcludesKoInBothRegions) {
     for (bool europe : {false, true}) {
         select_game_addresses(europe);
         const auto& a = game_addresses();
@@ -213,8 +383,11 @@ TEST(XpShareHooks, IncludesBenchAndOnlySelectedFormButExcludesKoInBothRegions) {
         dw3_write16(c, stats + 0x50, 9);
         dw3_write16(c, stats + 0x4A, 10);
         dw3_write16(c, stats + 0x50 + 20, 10);
+        dw3_write16(c, stats + 0x4C, 11);
+        dw3_write16(c, stats + 0x50 + 40, 11);
+        dw3_write16(c, stats + 0x50 + 60, 12); // owned but not equipped
         dw3_write32(c, stats - 4, 10); // second equipped form is ON
-        dw3_write8(c, a.battleRewardId + 11, 1); // inactive form was used; still no shared XP
+        dw3_write8(c, a.battleRewardId + 11, 1); // inactive form was used
         dw3_write32(c, row + 80, kTestReport);
         dw3_write32(c, row + 92, 1);
         dw3_write32(c, row + 232, 0);
@@ -222,19 +395,22 @@ TEST(XpShareHooks, IncludesBenchAndOnlySelectedFormButExcludesKoInBothRegions) {
         dw3_write32(c, kTestReport + 112, 3);
         c->r[4] = row;
         m.lookup(a.reportPartnerTick)(c);
-        EXPECT_EQ(dw3_read32(c, row + 300), 0u);
-        EXPECT_EQ(dw3_read32(c, stats + 0x54), 0u);
+        EXPECT_EQ(dw3_read32(c, row + 300), 90u);
+        EXPECT_EQ(dw3_read32(c, stats + 0x54), 90u);
         dw3_write32(c, row + 232, 1);
         dw3_write32(c, row + 16, 20);
         c->r[4] = row;
         m.lookup(a.reportPartnerTick)(c);
         EXPECT_EQ(dw3_read32(c, stats + 0x54 + 20), 90u);
         dw3_write32(c, stats - 4, 0); // no form ON
+        dw3_write32(c, row + 232, 2);
         dw3_write32(c, row + 16, 20);
         c->r[4] = row;
         m.lookup(a.reportPartnerTick)(c);
-        EXPECT_EQ(dw3_read32(c, row + 300), 0u);
+        EXPECT_EQ(dw3_read32(c, row + 300), 90u);
         EXPECT_EQ(dw3_read32(c, stats + 0x54 + 20), 90u);
+        EXPECT_EQ(dw3_read32(c, stats + 0x54 + 40), 90u);
+        EXPECT_EQ(dw3_read32(c, stats + 0x54 + 60), 0u);
         dw3_write32(c, row + 232, 0);
         EXPECT_EQ(dw3_read32(c, kTestReport + 112), 3u);
         EXPECT_EQ(dw3_read8(c, a.battleRewardId + 11), 1u);

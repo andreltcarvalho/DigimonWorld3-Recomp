@@ -257,6 +257,7 @@ Options parse(int argc, char** argv) {
         else if (a == "--text-speed" && i + 1 < argc) set("gameplay.text_speed", argv[++i]);
         else if (a == "--battle-text-speed" && i + 1 < argc) set("gameplay.battle_text_speed", argv[++i]);
         else if (a == "--xp-share") set("gameplay.xp_share", "true");
+        else if (a == "--quick-battle-results") set("gameplay.quick_battle_results", "true");
         else if (a == "--fast-travel") set("gameplay.fast_travel", "true");
         else if (a == "--screenshot-every" && i + 2 < argc) {
             o.shot_every = std::atoi(argv[++i]);
